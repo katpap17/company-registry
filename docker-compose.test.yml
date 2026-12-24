@@ -1,0 +1,16 @@
+# Used by make test-integration. Nothing is kept after the tests.
+services:
+  postgres:
+    image: postgres:18.7-alpine3.25
+    environment:
+      POSTGRES_USER: companies
+      POSTGRES_PASSWORD: companies
+      POSTGRES_DB: companies
+    ports:
+      - "127.0.0.1:5434:5432"
+    healthcheck:
+      # With -h, this fails while the image is still setting up the database.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "companies", "-d", "companies"]
+      interval: 1s
+      timeout: 3s
+      retries: 30
