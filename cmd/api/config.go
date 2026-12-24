@@ -6,12 +6,39 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"time"
 
 	"go.yaml.in/yaml/v4"
 )
 
 type config struct {
-	Log logConfig `yaml:"log"`
+	HTTP httpConfig `yaml:"http"`
+	Log  logConfig  `yaml:"log"`
+}
+
+type httpConfig struct {
+	Addr            string        `yaml:"addr"`
+	ReadTimeout     time.Duration `yaml:"read_timeout"`
+	WriteTimeout    time.Duration `yaml:"write_timeout"`
+	ShutdownTimeout time.Duration `yaml:"shutdown_timeout"`
+}
+
+// check returns one error for every setting that is missing or invalid.
+func (c httpConfig) check() []error {
+	var problems []error
+	if c.Addr == "" {
+		problems = append(problems, errors.New("http.addr is missing"))
+	}
+	if c.ReadTimeout <= 0 {
+		problems = append(problems, errors.New("http.read_timeout must be more than zero, such as 5s"))
+	}
+	if c.WriteTimeout <= 0 {
+		problems = append(problems, errors.New("http.write_timeout must be more than zero, such as 10s"))
+	}
+	if c.ShutdownTimeout <= 0 {
+		problems = append(problems, errors.New("http.shutdown_timeout must be more than zero, such as 15s"))
+	}
+	return problems
 }
 
 type logConfig struct {
@@ -62,6 +89,7 @@ func loadConfig(path string) (config, error) {
 		cfg.Log.Level = level
 	}
 
+	problems = append(problems, cfg.HTTP.check()...)
 	if _, err := cfg.Log.slogLevel(); err != nil {
 		problems = append(problems, err)
 	}

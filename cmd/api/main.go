@@ -3,11 +3,14 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"os"
 	"os/signal"
 	"syscall"
+
+	"github.com/katpap17/company-registry/internal/httpapi"
 )
 
 func main() {
@@ -29,11 +32,38 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
-	run(ctx, logger)
+	if err := run(ctx, cfg, logger); err != nil {
+		logger.Error("companies service failed", "error", err)
+		os.Exit(1)
+	}
 }
 
-func run(ctx context.Context, logger *slog.Logger) {
-	logger.Info("companies service started")
-	<-ctx.Done()
+// run serves requests until ctx is cancelled, then finishes the open ones.
+func run(ctx context.Context, cfg config, logger *slog.Logger) error {
+	server := httpapi.NewServer(httpapi.Config{
+		Addr:         cfg.HTTP.Addr,
+		ReadTimeout:  cfg.HTTP.ReadTimeout,
+		WriteTimeout: cfg.HTTP.WriteTimeout,
+		Logger:       logger,
+	})
+
+	logger.Info("companies service starting", "addr", server.Addr)
+
+	serveErr := make(chan error, 1)
+	go func() { serveErr <- server.ListenAndServe() }()
+
+	select {
+	case err := <-serveErr:
+		return fmt.Errorf("serve HTTP requests: %w", err)
+	case <-ctx.Done():
+	}
+
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), cfg.HTTP.ShutdownTimeout)
+	defer cancel()
+	if err := server.Shutdown(shutdownCtx); err != nil {
+		// Some requests took too long. Close cuts them off.
+		return fmt.Errorf("stop the HTTP server: %w", errors.Join(err, server.Close()))
+	}
 	logger.Info("companies service stopped")
+	return nil
 }
