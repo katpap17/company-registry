@@ -3,12 +3,15 @@ package company
 import (
 	"context"
 	"time"
+	"uuid"
 )
 
 // Store saves companies. InTx runs the function in one transaction, so either
 // everything in it is saved or nothing is.
 type Store interface {
 	InTx(ctx context.Context, fn func(Tx) error) error
+	// GetCompany returns ErrNotFound if there is no such company.
+	GetCompany(ctx context.Context, id uuid.UUID) (Company, error)
 }
 
 // Tx is what can be done inside a transaction.
@@ -49,4 +52,9 @@ func (s *Service) Create(ctx context.Context, in CreateInput) (Company, error) {
 		return Company{}, err
 	}
 	return c, nil
+}
+
+// Get returns the company with this ID.
+func (s *Service) Get(ctx context.Context, id uuid.UUID) (Company, error) {
+	return s.store.GetCompany(ctx, id)
 }

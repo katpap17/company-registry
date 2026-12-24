@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"uuid"
 
 	"github.com/katpap17/company-registry/internal/company"
 )
@@ -39,6 +40,15 @@ func (s *fakeStore) NameExists(_ context.Context, name string) (bool, error) {
 func (s *fakeStore) InsertCompany(_ context.Context, c company.Company) error {
 	s.companies = append(s.companies, c)
 	return nil
+}
+
+func (s *fakeStore) GetCompany(_ context.Context, id uuid.UUID) (company.Company, error) {
+	for _, c := range s.companies {
+		if c.ID == id {
+			return c, nil
+		}
+	}
+	return company.Company{}, company.ErrNotFound
 }
 
 const validBody = `{"name": "Acme", "employees": 25, "registered": true, "type": "NonProfit"}`
@@ -132,6 +142,32 @@ func TestUnexpectedErrorShowsNoDetails(t *testing.T) {
 	if strings.Contains(response.Body.String(), "panic panic") {
 		t.Errorf("the response contains the details: %s", response.Body)
 	}
+}
+
+func TestGetCompany(t *testing.T) {
+	saved := company.Company{ID: uuid.New(), Name: "Acme", Type: company.NonProfit}
+	server := NewServer(Config{
+		Logger:    slog.New(slog.DiscardHandler),
+		Companies: company.NewService(&fakeStore{companies: []company.Company{saved}}),
+	})
+	// None of these requests has a token, because get is public.
+	get := func(id string) *httptest.ResponseRecorder {
+		response := httptest.NewRecorder()
+		server.Handler.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/v1/companies/"+id, nil))
+		return response
+	}
+
+	response := get(saved.ID.String())
+	var got company.Company
+	if err := json.Unmarshal(response.Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	if response.Code != http.StatusOK || got != saved {
+		t.Errorf("got status %d and %+v, want 200 and %+v", response.Code, got, saved)
+	}
+
+	checkProblem(t, get(uuid.New().String()), 404, "company_not_found")
+	checkProblem(t, get("123"), 400, "invalid_request")
 }
 
 func checkProblem(t *testing.T, response *httptest.ResponseRecorder, wantStatus int, wantCode string) {

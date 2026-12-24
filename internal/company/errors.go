@@ -5,8 +5,12 @@ import (
 	"strings"
 )
 
-// ErrNameTaken means that another company has this name.
-var ErrNameTaken = errors.New("another company has this name")
+var (
+	// ErrNotFound means that no company has this ID.
+	ErrNotFound = errors.New("company not found")
+	// ErrNameTaken means that another company has this name.
+	ErrNameTaken = errors.New("another company has this name")
+)
 
 // FieldError says what is wrong with one field.
 type FieldError struct {

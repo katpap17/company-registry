@@ -37,6 +37,8 @@ func writeError(w http.ResponseWriter, r *http.Request, logger *slog.Logger, err
 		p = problem{Title: "Body must be sent as JSON", Status: http.StatusUnsupportedMediaType, Code: "unsupported_media_type"}
 	case errors.Is(err, errUnauthorized):
 		p = problem{Title: "A valid token is required", Status: http.StatusUnauthorized, Code: "unauthorized"}
+	case errors.Is(err, company.ErrNotFound):
+		p = problem{Title: "Company not found", Status: http.StatusNotFound, Code: "company_not_found"}
 	case errors.Is(err, company.ErrNameTaken):
 		p = problem{Title: "Name is taken", Status: http.StatusConflict, Code: "name_taken"}
 	default:

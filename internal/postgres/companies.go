@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"time"
+	"uuid"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -41,6 +42,27 @@ func (db *DB) InTx(ctx context.Context, fn func(company.Tx) error) error {
 		return fmt.Errorf("commit the transaction: %w", err)
 	}
 	return nil
+}
+
+func (db *DB) GetCompany(ctx context.Context, id uuid.UUID) (company.Company, error) {
+	ctx, cancel := context.WithTimeout(ctx, db.queryTimeout)
+	defer cancel()
+
+	var c company.Company
+	err := db.pool.QueryRow(ctx, `
+		SELECT id, name, description, employees, registered, type, created_at, updated_at
+		FROM companies WHERE id = $1`, id).
+		Scan(&c.ID, &c.Name, &c.Description, &c.Employees, &c.Registered, &c.Type, &c.CreatedAt, &c.UpdatedAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return company.Company{}, company.ErrNotFound
+	}
+	if err != nil {
+		return company.Company{}, fmt.Errorf("get the company: %w", err)
+	}
+	// pgx returns times in the time zone of the computer.
+	c.CreatedAt = c.CreatedAt.UTC()
+	c.UpdatedAt = c.UpdatedAt.UTC()
+	return c, nil
 }
 
 // tx has the queries that run inside a transaction.

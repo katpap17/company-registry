@@ -4,8 +4,10 @@ package postgres
 
 import (
 	"errors"
+	"reflect"
 	"testing"
 	"time"
+	"uuid"
 
 	"github.com/katpap17/company-registry/internal/company"
 )
@@ -43,25 +45,23 @@ func countCompanies(t *testing.T, db *DB) int {
 	return count
 }
 
-func TestCreateSavesTheCompany(t *testing.T) {
-	db := newTestDB(t)
-	want, err := company.NewService(db).Create(t.Context(), newInput("Acme"))
+func TestGetReturnsTheCreatedCompany(t *testing.T) {
+	service := company.NewService(newTestDB(t))
+	want, err := service.Create(t.Context(), newInput("Acme"))
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	var got company.Company
-	err = db.pool.QueryRow(t.Context(), `
-		SELECT id, name, description, employees, registered, type, created_at, updated_at
-		FROM companies`).
-		Scan(&got.ID, &got.Name, &got.Description, &got.Employees, &got.Registered, &got.Type, &got.CreatedAt, &got.UpdatedAt)
+	got, err := service.Get(t.Context(), want.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.ID != want.ID || got.Name != want.Name || *got.Description != *want.Description ||
-		got.Employees != want.Employees || got.Registered != want.Registered || got.Type != want.Type ||
-		!got.CreatedAt.Equal(want.CreatedAt) || !got.UpdatedAt.Equal(want.UpdatedAt) {
-		t.Errorf("saved company = %+v, want %+v", got, want)
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("got %+v, want %+v", got, want)
+	}
+
+	if _, err := service.Get(t.Context(), uuid.New()); !errors.Is(err, company.ErrNotFound) {
+		t.Errorf("error for an unknown ID = %v, want ErrNotFound", err)
 	}
 }
 
