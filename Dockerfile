@@ -2,7 +2,7 @@ FROM golang:1.27.5-alpine3.25 AS build-api
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
-COPY cmd ./cmd
+COPY cmd/api ./cmd/api
 COPY internal ./internal
 RUN CGO_ENABLED=0 go build -trimpath -o /out/api ./cmd/api
 

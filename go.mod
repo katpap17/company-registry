@@ -3,6 +3,7 @@ module github.com/katpap17/company-registry
 go 1.27.5
 
 require (
+	github.com/golang-jwt/jwt/v5 v5.4.0
 	github.com/jackc/pgx/v5 v5.13.0
 	github.com/pressly/goose/v3 v3.30.2
 	go.yaml.in/yaml/v4 v4.0.0

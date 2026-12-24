@@ -1,12 +1,24 @@
 TEST_COMPOSE = docker compose -p companies-test -f docker-compose.test.yml
 
-.PHONY: up down fmt lint test test-integration test-clean
+.PHONY: dev-keys up down token fmt lint test test-integration test-clean
+
+# Keeps existing keys, so tokens made with them stay valid.
+dev-keys:
+	@if [ -e keys/private.pem ]; then echo "keys/ already has a key pair"; exit 0; fi; \
+	mkdir -p keys && \
+	(umask 077 && openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out keys/private.pem) && \
+	openssl pkey -in keys/private.pem -pubout -out keys/public.pem && \
+	chmod 644 keys/public.pem && \
+	echo "Created keys/private.pem and keys/public.pem"
 
 up:
 	docker compose up -d --build
 
 down:
 	docker compose down
+
+token:
+	@go run ./cmd/token -key keys/private.pem -issuer companies-dev -audience companies-api -user local-user
 
 fmt:
 	gofmt -w .

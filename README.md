@@ -6,6 +6,7 @@ A Go microservice for managing companies.
 
 - Go 1.27.5 or newer
 - make
+- OpenSSL, to create the local keys
 - Docker with Compose 2
 
 ## Run
@@ -29,8 +30,10 @@ Settings are in `config.yaml`. An environment variable wins over the file.
 
 | Command | What it does |
 | --- | --- |
+| `make dev-keys` | Creates the local key pair |
 | `make up` | Builds and starts everything |
 | `make down` | Stops everything and keeps the data |
+| `make token` | Prints a token for local use, valid for one hour |
 | `make fmt` | Formats the code |
 | `make lint` | Checks the formatting and runs `go vet` |
 | `make test` | Runs the unit tests |
