@@ -9,6 +9,13 @@ A Go microservice for managing companies.
 
 ## Run
 
+## Configuration
+
+Settings are in `config.yaml`. An environment variable wins over the file.
+
+| Setting | Environment variable | Values |
+| --- | --- | --- |
+| `log.level` | `LOG_LEVEL` | `debug`, `info`, `warn` or `error` |
 
 ## Development
 

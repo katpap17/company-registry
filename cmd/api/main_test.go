@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"log/slog"
 	"testing"
 	"testing/synctest"
 )
@@ -13,7 +14,7 @@ func TestRunStopsOnlyWhenCancelled(t *testing.T) {
 
 		stopped := false
 		go func() {
-			run(ctx)
+			run(ctx, slog.New(slog.DiscardHandler))
 			stopped = true
 		}()
 
