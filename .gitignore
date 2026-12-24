@@ -1,0 +1,4 @@
+# Build and test output
+/bin/
+*.test
+*.out
