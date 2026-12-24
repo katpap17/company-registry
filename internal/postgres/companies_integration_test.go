@@ -228,3 +228,29 @@ func TestSimultaneousPatchesKeepBothChanges(t *testing.T) {
 		}
 	}
 }
+
+func TestDeleteRemovesOnlyThatCompany(t *testing.T) {
+	db := newTestDB(t)
+	service := company.NewService(db)
+	deleted, err := service.Create(t.Context(), newInput("Acme"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.Create(t.Context(), newInput("Other")); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := service.Delete(t.Context(), deleted.ID); err != nil {
+		t.Fatal(err)
+	}
+	if left := countCompanies(t, db); left != 1 {
+		t.Errorf("%d companies are left, want 1", left)
+	}
+	if err := service.Delete(t.Context(), deleted.ID); !errors.Is(err, company.ErrNotFound) {
+		t.Errorf("error for the second delete = %v, want ErrNotFound", err)
+	}
+	// The name is free again.
+	if _, err := service.Create(t.Context(), newInput("Acme")); err != nil {
+		t.Error(err)
+	}
+}

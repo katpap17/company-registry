@@ -131,6 +131,20 @@ func (t *tx) UpdateCompany(ctx context.Context, c company.Company) error {
 	return nil
 }
 
+func (t *tx) DeleteCompany(ctx context.Context, id uuid.UUID) error {
+	ctx, cancel := context.WithTimeout(ctx, t.queryTimeout)
+	defer cancel()
+
+	result, err := t.pgTx.Exec(ctx, `DELETE FROM companies WHERE id = $1`, id)
+	if err != nil {
+		return fmt.Errorf("delete the company: %w", err)
+	}
+	if result.RowsAffected() == 0 {
+		return company.ErrNotFound
+	}
+	return nil
+}
+
 func isNameTaken(err error) bool {
 	var pgErr *pgconn.PgError
 	return errors.As(err, &pgErr) &&

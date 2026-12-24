@@ -65,6 +65,22 @@ func patchCompany(logger *slog.Logger, companies *company.Service) http.HandlerF
 	}
 }
 
+func deleteCompany(logger *slog.Logger, companies *company.Service) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		id, err := companyID(r)
+		if err != nil {
+			writeError(w, r, logger, err)
+			return
+		}
+		if err := companies.Delete(r.Context(), id); err != nil {
+			writeError(w, r, logger, err)
+			return
+		}
+		logOperation(logger, r, "delete", id)
+		w.WriteHeader(http.StatusNoContent)
+	}
+}
+
 // companyID reads the ID from the path.
 func companyID(r *http.Request) (uuid.UUID, error) {
 	id, err := uuid.Parse(r.PathValue("id"))

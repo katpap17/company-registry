@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -62,6 +63,16 @@ func (s *fakeStore) UpdateCompany(_ context.Context, updated company.Company) er
 		}
 	}
 	return nil
+}
+
+func (s *fakeStore) DeleteCompany(_ context.Context, id uuid.UUID) error {
+	for i, c := range s.companies {
+		if c.ID == id {
+			s.companies = slices.Delete(s.companies, i, i+1)
+			return nil
+		}
+	}
+	return company.ErrNotFound
 }
 
 const validBody = `{"name": "Acme", "employees": 25, "registered": true, "type": "NonProfit"}`
@@ -232,13 +243,32 @@ func TestPatchCompany(t *testing.T) {
 	}
 }
 
-func TestPatchCompanyNeedsAToken(t *testing.T) {
+func TestDeleteCompany(t *testing.T) {
+	saved := company.Company{ID: uuid.New(), Name: "Acme"}
+	path := "/v1/companies/" + saved.ID.String()
+	store := &fakeStore{companies: []company.Company{saved}}
+
+	response := send(t, store, http.MethodDelete, path, "", "")
+	if response.Code != http.StatusNoContent || response.Body.Len() != 0 {
+		t.Errorf("got status %d and body %q, want 204 and no body", response.Code, response.Body)
+	}
+	if len(store.companies) != 0 {
+		t.Error("the company was not deleted")
+	}
+
+	checkProblem(t, send(t, store, http.MethodDelete, path, "", ""), 404, "company_not_found")
+	checkProblem(t, send(t, store, http.MethodDelete, "/v1/companies/123", "", ""), 400, "invalid_request")
+}
+
+func TestPatchAndDeleteNeedAToken(t *testing.T) {
 	_, verifier := newTestKey(t)
 	server := NewServer(Config{Logger: slog.New(slog.DiscardHandler), Verifier: verifier})
-	response := httptest.NewRecorder()
-	request := httptest.NewRequest(http.MethodPatch, "/v1/companies/"+uuid.New().String(), strings.NewReader(`{"name": "New"}`))
-	server.Handler.ServeHTTP(response, request)
-	checkProblem(t, response, 401, "unauthorized")
+	for _, method := range []string{http.MethodPatch, http.MethodDelete} {
+		response := httptest.NewRecorder()
+		request := httptest.NewRequest(method, "/v1/companies/"+uuid.New().String(), nil)
+		server.Handler.ServeHTTP(response, request)
+		checkProblem(t, response, 401, "unauthorized")
+	}
 }
 
 func checkProblem(t *testing.T, response *httptest.ResponseRecorder, wantStatus int, wantCode string) {

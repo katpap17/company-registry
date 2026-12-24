@@ -25,6 +25,8 @@ type Tx interface {
 	GetCompanyForUpdate(ctx context.Context, id uuid.UUID) (Company, error)
 	// UpdateCompany returns ErrNameTaken if another company has the name.
 	UpdateCompany(ctx context.Context, c Company) error
+	// DeleteCompany returns ErrNotFound if there is no such company.
+	DeleteCompany(ctx context.Context, id uuid.UUID) error
 }
 
 // Service has the operations on companies.
@@ -99,4 +101,11 @@ func (s *Service) Patch(ctx context.Context, id uuid.UUID, in PatchInput) (Compa
 		return Company{}, err
 	}
 	return updated, nil
+}
+
+// Delete removes the company with this ID.
+func (s *Service) Delete(ctx context.Context, id uuid.UUID) error {
+	return s.store.InTx(ctx, func(tx Tx) error {
+		return tx.DeleteCompany(ctx, id)
+	})
 }
