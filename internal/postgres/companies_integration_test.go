@@ -4,6 +4,7 @@ package postgres
 
 import (
 	"errors"
+	"fmt"
 	"reflect"
 	"testing"
 	"time"
@@ -72,7 +73,7 @@ func TestNameExistsIgnoresCapitals(t *testing.T) {
 	}
 	for name, want := range map[string]bool{"Άλφα": true, "ΆΛΦΑ": true, "Βήτα": false} {
 		err := db.InTx(t.Context(), func(tx company.Tx) error {
-			got, err := tx.NameExists(t.Context(), name)
+			got, err := tx.NameExists(t.Context(), name, uuid.New())
 			if got != want {
 				t.Errorf("name %q exists = %t, want %t", name, got, want)
 			}
@@ -152,5 +153,78 @@ func TestInTxSavesNothingAfterAnError(t *testing.T) {
 	}
 	if saved := countCompanies(t, db); saved != 0 {
 		t.Errorf("%d companies were saved, want none", saved)
+	}
+}
+
+func TestPatchSavesTheChanges(t *testing.T) {
+	service := company.NewService(newTestDB(t))
+	created, err := service.Create(t.Context(), newInput("Acme"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.Create(t.Context(), newInput("Taken")); err != nil {
+		t.Fatal(err)
+	}
+
+	// A company can change the capital letters of its own name.
+	patched, err := service.Patch(t.Context(), created.ID, company.PatchInput{
+		Name:        company.Optional[string]{Set: true, Value: new("ACME")},
+		Description: company.Optional[string]{Set: true},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := created
+	want.Name, want.Description, want.UpdatedAt = "ACME", nil, patched.UpdatedAt
+	saved, err := service.Get(t.Context(), created.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(patched, want) || !reflect.DeepEqual(saved, want) {
+		t.Errorf("patched %+v and saved %+v, want %+v", patched, saved, want)
+	}
+
+	_, err = service.Patch(t.Context(), created.ID, company.PatchInput{
+		Name: company.Optional[string]{Set: true, Value: new("TAKEN")},
+	})
+	if !errors.Is(err, company.ErrNameTaken) {
+		t.Errorf("error = %v, want ErrNameTaken", err)
+	}
+}
+
+// Without the row lock, one patch could undo the change of the other.
+func TestSimultaneousPatchesKeepBothChanges(t *testing.T) {
+	service := company.NewService(newTestDB(t))
+	created, err := service.Create(t.Context(), newInput("Acme"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for i := range int32(20) {
+		text := fmt.Sprint("Text ", i)
+		patches := []company.PatchInput{
+			{Employees: company.Optional[int32]{Set: true, Value: &i}},
+			{Description: company.Optional[string]{Set: true, Value: &text}},
+		}
+		results := make(chan error, len(patches))
+		for _, patch := range patches {
+			go func() {
+				_, err := service.Patch(t.Context(), created.ID, patch)
+				results <- err
+			}()
+		}
+		for range patches {
+			if err := <-results; err != nil {
+				t.Fatal(err)
+			}
+		}
+
+		got, err := service.Get(t.Context(), created.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.Employees != i || *got.Description != text {
+			t.Fatalf("round %d lost a change: %d employees and description %q", i, got.Employees, *got.Description)
+		}
 	}
 }

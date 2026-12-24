@@ -21,12 +21,7 @@ func createCompany(logger *slog.Logger, companies *company.Service) http.Handler
 			writeError(w, r, logger, err)
 			return
 		}
-		logger.Info("company changed",
-			"request_id", requestID(r.Context()),
-			"user_id", userID(r.Context()),
-			"operation", "create",
-			"company_id", c.ID,
-		)
+		logOperation(logger, r, "create", c.ID)
 		w.Header().Set("Location", "/v1/companies/"+c.ID.String())
 		writeJSON(w, "application/json", http.StatusCreated, c)
 	}
@@ -34,9 +29,9 @@ func createCompany(logger *slog.Logger, companies *company.Service) http.Handler
 
 func getCompany(logger *slog.Logger, companies *company.Service) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		id, err := uuid.Parse(r.PathValue("id"))
+		id, err := companyID(r)
 		if err != nil {
-			writeError(w, r, logger, fmt.Errorf("%w: the company ID is not a UUID", errInvalidRequest))
+			writeError(w, r, logger, err)
 			return
 		}
 		c, err := companies.Get(r.Context(), id)
@@ -46,4 +41,45 @@ func getCompany(logger *slog.Logger, companies *company.Service) http.HandlerFun
 		}
 		writeJSON(w, "application/json", http.StatusOK, c)
 	}
+}
+
+func patchCompany(logger *slog.Logger, companies *company.Service) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		id, err := companyID(r)
+		if err != nil {
+			writeError(w, r, logger, err)
+			return
+		}
+		var in company.PatchInput
+		if err := readJSON(w, r, &in); err != nil {
+			writeError(w, r, logger, err)
+			return
+		}
+		c, err := companies.Patch(r.Context(), id, in)
+		if err != nil {
+			writeError(w, r, logger, err)
+			return
+		}
+		logOperation(logger, r, "patch", c.ID)
+		writeJSON(w, "application/json", http.StatusOK, c)
+	}
+}
+
+// companyID reads the ID from the path.
+func companyID(r *http.Request) (uuid.UUID, error) {
+	id, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
+		return uuid.UUID{}, fmt.Errorf("%w: the company ID is not a UUID", errInvalidRequest)
+	}
+	return id, nil
+}
+
+// logOperation records which user did what.
+func logOperation(logger *slog.Logger, r *http.Request, operation string, id uuid.UUID) {
+	logger.Info("company operation succeeded",
+		"request_id", requestID(r.Context()),
+		"user_id", userID(r.Context()),
+		"operation", operation,
+		"company_id", id,
+	)
 }

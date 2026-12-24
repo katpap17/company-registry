@@ -28,9 +28,9 @@ func (s *fakeStore) InTx(_ context.Context, fn func(company.Tx) error) error {
 	return fn(s)
 }
 
-func (s *fakeStore) NameExists(_ context.Context, name string) (bool, error) {
+func (s *fakeStore) NameExists(_ context.Context, name string, exceptID uuid.UUID) (bool, error) {
 	for _, c := range s.companies {
-		if strings.EqualFold(c.Name, name) {
+		if strings.EqualFold(c.Name, name) && c.ID != exceptID {
 			return true, nil
 		}
 	}
@@ -51,9 +51,28 @@ func (s *fakeStore) GetCompany(_ context.Context, id uuid.UUID) (company.Company
 	return company.Company{}, company.ErrNotFound
 }
 
+func (s *fakeStore) GetCompanyForUpdate(ctx context.Context, id uuid.UUID) (company.Company, error) {
+	return s.GetCompany(ctx, id)
+}
+
+func (s *fakeStore) UpdateCompany(_ context.Context, updated company.Company) error {
+	for i, c := range s.companies {
+		if c.ID == updated.ID {
+			s.companies[i] = updated
+		}
+	}
+	return nil
+}
+
 const validBody = `{"name": "Acme", "employees": 25, "registered": true, "type": "NonProfit"}`
 
 func postCompany(t *testing.T, store *fakeStore, contentType, body string) *httptest.ResponseRecorder {
+	t.Helper()
+	return send(t, store, http.MethodPost, "/v1/companies", contentType, body)
+}
+
+// send sends a request with a valid token.
+func send(t *testing.T, store *fakeStore, method, path, contentType, body string) *httptest.ResponseRecorder {
 	t.Helper()
 	key, verifier := newTestKey(t)
 	server := NewServer(Config{
@@ -61,7 +80,7 @@ func postCompany(t *testing.T, store *fakeStore, contentType, body string) *http
 		Companies: company.NewService(store),
 		Verifier:  verifier,
 	})
-	request := httptest.NewRequest(http.MethodPost, "/v1/companies", strings.NewReader(body))
+	request := httptest.NewRequest(method, path, strings.NewReader(body))
 	request.Header.Set("Content-Type", contentType)
 	request.Header.Set("Authorization", "Bearer "+newToken(t, key, time.Now().Add(time.Hour)))
 	response := httptest.NewRecorder()
@@ -168,6 +187,58 @@ func TestGetCompany(t *testing.T) {
 
 	checkProblem(t, get(uuid.New().String()), 404, "company_not_found")
 	checkProblem(t, get("123"), 400, "invalid_request")
+}
+
+func TestPatchCompany(t *testing.T) {
+	const mergePatch = "application/merge-patch+json"
+	saved := company.Company{ID: uuid.New(), Name: "Acme", Employees: 25, Type: company.NonProfit}
+	path := "/v1/companies/" + saved.ID.String()
+
+	for _, contentType := range []string{"application/json", mergePatch} {
+		store := &fakeStore{companies: []company.Company{saved}}
+		response := send(t, store, http.MethodPatch, path, contentType, `{"name": "ACME"}`)
+
+		var got company.Company
+		if err := json.Unmarshal(response.Body.Bytes(), &got); err != nil {
+			t.Fatal(err)
+		}
+		if response.Code != http.StatusOK || got.Name != "ACME" || got.Employees != 25 || got != store.companies[0] {
+			t.Errorf("%s: got status %d and %+v, saved %+v", contentType, response.Code, got, store.companies[0])
+		}
+	}
+
+	tests := []struct {
+		name       string
+		path       string
+		body       string
+		wantStatus int
+		wantCode   string
+	}{
+		{"no fields", path, `{}`, 400, "invalid_request"},
+		{"unknown field", path, `{"id": "1"}`, 400, "invalid_request"},
+		{"required field is null", path, `{"name": null}`, 400, "validation_failed"},
+		{"ID is not a UUID", "/v1/companies/123", `{"name": "New"}`, 400, "invalid_request"},
+		{"unknown company", "/v1/companies/" + uuid.New().String(), `{"name": "New"}`, 404, "company_not_found"},
+		{"name is taken", path, `{"name": "TAKEN"}`, 409, "name_taken"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			store := &fakeStore{companies: []company.Company{saved, {ID: uuid.New(), Name: "Taken"}}}
+			checkProblem(t, send(t, store, http.MethodPatch, tt.path, mergePatch, tt.body), tt.wantStatus, tt.wantCode)
+			if store.companies[0] != saved {
+				t.Errorf("the company changed: %+v", store.companies[0])
+			}
+		})
+	}
+}
+
+func TestPatchCompanyNeedsAToken(t *testing.T) {
+	_, verifier := newTestKey(t)
+	server := NewServer(Config{Logger: slog.New(slog.DiscardHandler), Verifier: verifier})
+	response := httptest.NewRecorder()
+	request := httptest.NewRequest(http.MethodPatch, "/v1/companies/"+uuid.New().String(), strings.NewReader(`{"name": "New"}`))
+	server.Handler.ServeHTTP(response, request)
+	checkProblem(t, response, 401, "unauthorized")
 }
 
 func checkProblem(t *testing.T, response *httptest.ResponseRecorder, wantStatus int, wantCode string) {

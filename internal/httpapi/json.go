@@ -19,7 +19,8 @@ var (
 // object, without unknown fields.
 func readJSON(w http.ResponseWriter, r *http.Request, target any) error {
 	mediaType, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
-	if mediaType != "application/json" {
+	isPatch := r.Method == http.MethodPatch && mediaType == "application/merge-patch+json"
+	if mediaType != "application/json" && !isPatch {
 		return errUnsupportedMediaType
 	}
 

@@ -10,6 +10,8 @@ var (
 	ErrNotFound = errors.New("company not found")
 	// ErrNameTaken means that another company has this name.
 	ErrNameTaken = errors.New("another company has this name")
+	// ErrEmptyPatch means that a patch has no fields.
+	ErrEmptyPatch = errors.New("the patch must contain at least one field")
 )
 
 // FieldError says what is wrong with one field.

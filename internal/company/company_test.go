@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -167,5 +168,66 @@ func TestCompanyJSON(t *testing.T) {
 	}
 	if string(got) != want.String() {
 		t.Errorf("JSON = %s\nwant   %s", got, want.String())
+	}
+}
+
+func TestApply(t *testing.T) {
+	created := time.Date(2026, 12, 24, 10, 0, 0, 0, time.UTC)
+	now := created.Add(time.Hour)
+	before := Company{
+		Name: "Acme", Description: new("Old text"), Employees: 25, Registered: true, Type: NonProfit,
+		CreatedAt: created, UpdatedAt: created,
+	}
+
+	tests := []struct {
+		name        string
+		patch       string
+		change      func(*Company) // what must be different, nil means nothing
+		wantInvalid string         // the invalid field, empty means valid
+	}{
+		{"name", `{"name": " New "}`, func(c *Company) { c.Name = "New" }, ""},
+		{"description", `{"description": "New text"}`, func(c *Company) { c.Description = new("New text") }, ""},
+		{"zero employees", `{"employees": 0}`, func(c *Company) { c.Employees = 0 }, ""},
+		{"not registered", `{"registered": false}`, func(c *Company) { c.Registered = false }, ""},
+		{"type", `{"type": "Cooperative"}`, func(c *Company) { c.Type = Cooperative }, ""},
+		{"two fields", `{"name": "New", "employees": 1}`, func(c *Company) { c.Name, c.Employees = "New", 1 }, ""},
+		{"description is cleared", `{"description": null}`, func(c *Company) { c.Description = nil }, ""},
+		{"same values", `{"name": "Acme ", "description": "Old text", "employees": 25}`, nil, ""},
+
+		{"name is null", `{"name": null}`, nil, "name"},
+		{"employees is null", `{"employees": null}`, nil, "employees"},
+		{"registered is null", `{"registered": null}`, nil, "registered"},
+		{"type is null", `{"type": null}`, nil, "type"},
+		{"new value breaks a rule", `{"employees": -1}`, nil, "employees"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var patch PatchInput
+			if err := json.Unmarshal([]byte(tt.patch), &patch); err != nil {
+				t.Fatal(err)
+			}
+
+			got, changed, err := before.Apply(patch, now)
+
+			if tt.wantInvalid != "" {
+				var validation ValidationError
+				if !errors.As(err, &validation) || len(validation.Fields) != 1 || validation.Fields[0].Field != tt.wantInvalid {
+					t.Errorf("error = %v, want one about %s", err, tt.wantInvalid)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := before
+			if tt.change != nil {
+				tt.change(&want)
+				want.UpdatedAt = now
+			}
+			if !reflect.DeepEqual(got, want) || changed != (tt.change != nil) {
+				t.Errorf("got %+v, changed %t, want %+v, changed %t", got, changed, want, tt.change != nil)
+			}
+		})
 	}
 }

@@ -48,11 +48,14 @@ func (db *DB) GetCompany(ctx context.Context, id uuid.UUID) (company.Company, er
 	ctx, cancel := context.WithTimeout(ctx, db.queryTimeout)
 	defer cancel()
 
-	var c company.Company
-	err := db.pool.QueryRow(ctx, `
+	return scanCompany(db.pool.QueryRow(ctx, `
 		SELECT id, name, description, employees, registered, type, created_at, updated_at
-		FROM companies WHERE id = $1`, id).
-		Scan(&c.ID, &c.Name, &c.Description, &c.Employees, &c.Registered, &c.Type, &c.CreatedAt, &c.UpdatedAt)
+		FROM companies WHERE id = $1`, id))
+}
+
+func scanCompany(row pgx.Row) (company.Company, error) {
+	var c company.Company
+	err := row.Scan(&c.ID, &c.Name, &c.Description, &c.Employees, &c.Registered, &c.Type, &c.CreatedAt, &c.UpdatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return company.Company{}, company.ErrNotFound
 	}
@@ -71,13 +74,13 @@ type tx struct {
 	queryTimeout time.Duration
 }
 
-func (t *tx) NameExists(ctx context.Context, name string) (bool, error) {
+func (t *tx) NameExists(ctx context.Context, name string, exceptID uuid.UUID) (bool, error) {
 	ctx, cancel := context.WithTimeout(ctx, t.queryTimeout)
 	defer cancel()
 
 	var exists bool
 	err := t.pgTx.QueryRow(ctx,
-		`SELECT EXISTS (SELECT 1 FROM companies WHERE lower(name) = lower($1))`, name).Scan(&exists)
+		`SELECT EXISTS (SELECT 1 FROM companies WHERE lower(name) = lower($1) AND id <> $2)`, name, exceptID).Scan(&exists)
 	if err != nil {
 		return false, fmt.Errorf("look for the company name: %w", err)
 	}
@@ -97,6 +100,33 @@ func (t *tx) InsertCompany(ctx context.Context, c company.Company) error {
 	}
 	if err != nil {
 		return fmt.Errorf("insert the company: %w", err)
+	}
+	return nil
+}
+
+func (t *tx) GetCompanyForUpdate(ctx context.Context, id uuid.UUID) (company.Company, error) {
+	ctx, cancel := context.WithTimeout(ctx, t.queryTimeout)
+	defer cancel()
+
+	return scanCompany(t.pgTx.QueryRow(ctx, `
+		SELECT id, name, description, employees, registered, type, created_at, updated_at
+		FROM companies WHERE id = $1 FOR UPDATE`, id))
+}
+
+func (t *tx) UpdateCompany(ctx context.Context, c company.Company) error {
+	ctx, cancel := context.WithTimeout(ctx, t.queryTimeout)
+	defer cancel()
+
+	_, err := t.pgTx.Exec(ctx, `
+		UPDATE companies
+		SET name = $2, description = $3, employees = $4, registered = $5, type = $6, updated_at = $7
+		WHERE id = $1`,
+		c.ID, c.Name, c.Description, c.Employees, c.Registered, c.Type, c.UpdatedAt)
+	if isNameTaken(err) {
+		return company.ErrNameTaken
+	}
+	if err != nil {
+		return fmt.Errorf("update the company: %w", err)
 	}
 	return nil
 }

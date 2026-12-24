@@ -30,6 +30,7 @@ func NewServer(cfg Config) *http.Server {
 	mux.HandleFunc("GET /readyz", ready(cfg.Logger, cfg.PingDatabase))
 	mux.HandleFunc("GET /v1/companies/{id}", getCompany(cfg.Logger, cfg.Companies))
 	mux.Handle("POST /v1/companies", requireToken(cfg.Logger, cfg.Verifier, createCompany(cfg.Logger, cfg.Companies)))
+	mux.Handle("PATCH /v1/companies/{id}", requireToken(cfg.Logger, cfg.Verifier, patchCompany(cfg.Logger, cfg.Companies)))
 
 	// Each middleware wraps the one before it, so the last one runs first.
 	handler := recoverPanics(cfg.Logger, mux)

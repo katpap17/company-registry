@@ -16,10 +16,15 @@ type Store interface {
 
 // Tx is what can be done inside a transaction.
 type Tx interface {
-	// NameExists ignores capital letters.
-	NameExists(ctx context.Context, name string) (bool, error)
+	// NameExists ignores capital letters, and the company with exceptID.
+	NameExists(ctx context.Context, name string, exceptID uuid.UUID) (bool, error)
 	// InsertCompany returns ErrNameTaken if another company has the name.
 	InsertCompany(ctx context.Context, c Company) error
+	// GetCompanyForUpdate locks the company until the transaction ends. It
+	// returns ErrNotFound if there is no such company.
+	GetCompanyForUpdate(ctx context.Context, id uuid.UUID) (Company, error)
+	// UpdateCompany returns ErrNameTaken if another company has the name.
+	UpdateCompany(ctx context.Context, c Company) error
 }
 
 // Service has the operations on companies.
@@ -39,7 +44,7 @@ func (s *Service) Create(ctx context.Context, in CreateInput) (Company, error) {
 	}
 
 	err = s.store.InTx(ctx, func(tx Tx) error {
-		exists, err := tx.NameExists(ctx, c.Name)
+		exists, err := tx.NameExists(ctx, c.Name, c.ID)
 		if err != nil {
 			return err
 		}
@@ -57,4 +62,41 @@ func (s *Service) Create(ctx context.Context, in CreateInput) (Company, error) {
 // Get returns the company with this ID.
 func (s *Service) Get(ctx context.Context, id uuid.UUID) (Company, error) {
 	return s.store.GetCompany(ctx, id)
+}
+
+// Patch changes the fields that were sent and returns the updated company. If
+// they all have the same value as before, nothing is saved.
+func (s *Service) Patch(ctx context.Context, id uuid.UUID, in PatchInput) (Company, error) {
+	if in == (PatchInput{}) {
+		return Company{}, ErrEmptyPatch
+	}
+
+	var updated Company
+	err := s.store.InTx(ctx, func(tx Tx) error {
+		// The lock stops another patch from changing the company meanwhile.
+		current, err := tx.GetCompanyForUpdate(ctx, id)
+		if err != nil {
+			return err
+		}
+		var changed bool
+		updated, changed, err = current.Apply(in, time.Now())
+		if err != nil || !changed {
+			return err
+		}
+
+		if updated.Name != current.Name {
+			exists, err := tx.NameExists(ctx, updated.Name, id)
+			if err != nil {
+				return err
+			}
+			if exists {
+				return ErrNameTaken
+			}
+		}
+		return tx.UpdateCompany(ctx, updated)
+	})
+	if err != nil {
+		return Company{}, err
+	}
+	return updated, nil
 }

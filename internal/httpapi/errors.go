@@ -31,7 +31,7 @@ func writeError(w http.ResponseWriter, r *http.Request, logger *slog.Logger, err
 		p = problem{Title: "Invalid request", Status: http.StatusBadRequest, Code: "validation_failed", Errors: validation.Fields}
 	case errors.As(err, &tooLarge):
 		p = problem{Title: "Body is too large", Status: http.StatusRequestEntityTooLarge, Code: "body_too_large"}
-	case errors.Is(err, errInvalidRequest):
+	case errors.Is(err, errInvalidRequest), errors.Is(err, company.ErrEmptyPatch):
 		p = problem{Title: "Invalid request", Status: http.StatusBadRequest, Code: "invalid_request", Detail: err.Error()}
 	case errors.Is(err, errUnsupportedMediaType):
 		p = problem{Title: "Body must be sent as JSON", Status: http.StatusUnsupportedMediaType, Code: "unsupported_media_type"}
