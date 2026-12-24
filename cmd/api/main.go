@@ -10,6 +10,8 @@ import (
 	"os/signal"
 	"syscall"
 
+	"github.com/katpap17/company-registry/internal/auth"
+	"github.com/katpap17/company-registry/internal/company"
 	"github.com/katpap17/company-registry/internal/httpapi"
 	"github.com/katpap17/company-registry/internal/postgres"
 )
@@ -41,6 +43,15 @@ func main() {
 
 // run serves requests until ctx is cancelled, then finishes the open ones.
 func run(ctx context.Context, cfg config, logger *slog.Logger) error {
+	publicKey, err := os.ReadFile(cfg.JWT.PublicKeyFile)
+	if err != nil {
+		return fmt.Errorf("read the public key: %w", err)
+	}
+	verifier, err := auth.NewVerifier(publicKey, cfg.JWT.Issuer, cfg.JWT.Audience)
+	if err != nil {
+		return err
+	}
+
 	db, err := postgres.New(ctx, postgres.Config{
 		URL:            cfg.Database.URL,
 		MaxConnections: cfg.Database.MaxConnections,
@@ -57,6 +68,8 @@ func run(ctx context.Context, cfg config, logger *slog.Logger) error {
 		WriteTimeout: cfg.HTTP.WriteTimeout,
 		Logger:       logger,
 		PingDatabase: db.Ping,
+		Companies:    company.NewService(db),
+		Verifier:     verifier,
 	})
 
 	logger.Info("companies service starting", "addr", server.Addr)

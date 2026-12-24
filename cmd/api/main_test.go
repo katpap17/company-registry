@@ -2,10 +2,16 @@ package main
 
 import (
 	"context"
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/x509"
+	"encoding/pem"
 	"errors"
 	"log/slog"
 	"net"
 	"net/http"
+	"os"
+	"path/filepath"
 	"syscall"
 	"testing"
 	"time"
@@ -16,6 +22,24 @@ var unusedDatabase = databaseConfig{
 	URL:            "postgres://127.0.0.1:1/companies",
 	MaxConnections: 1,
 	QueryTimeout:   time.Second,
+}
+
+// newJWTConfig creates a public key file, because the service needs one to start.
+func newJWTConfig(t *testing.T) jwtConfig {
+	t.Helper()
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	der, err := x509.MarshalPKIXPublicKey(&key.PublicKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(t.TempDir(), "public.pem")
+	if err := os.WriteFile(file, pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: der}), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return jwtConfig{PublicKeyFile: file, Issuer: "issuer", Audience: "audience"}
 }
 
 func TestRunStartsAnswersAndStops(t *testing.T) {
@@ -37,6 +61,7 @@ func TestRunStartsAnswersAndStops(t *testing.T) {
 			ShutdownTimeout: 5 * time.Second,
 		},
 		Database: unusedDatabase,
+		JWT:      newJWTConfig(t),
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
@@ -81,6 +106,7 @@ func TestRunFailsWhenThePortIsTaken(t *testing.T) {
 	cfg := config{
 		HTTP:     httpConfig{Addr: listener.Addr().String()},
 		Database: unusedDatabase,
+		JWT:      newJWTConfig(t),
 	}
 	err = run(t.Context(), cfg, slog.New(slog.DiscardHandler))
 	if !errors.Is(err, syscall.EADDRINUSE) {

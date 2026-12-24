@@ -24,6 +24,9 @@ Settings are in `config.yaml`. An environment variable wins over the file.
 | `database.max_connections` | | Most database connections open at once, such as `10` |
 | `database.query_timeout` | | Longest time for one query, such as `3s` |
 | | `DATABASE_URL` (required) | Database address, such as `postgres://user:pass@db:5432/companies` |
+| | `JWT_PUBLIC_KEY_FILE` (required) | File with the public key that checks tokens, such as `/keys/public.pem` |
+| | `JWT_ISSUER` (required) | Who must have issued the tokens, such as `companies-dev` |
+| | `JWT_AUDIENCE` (required) | Who the tokens must be for, such as `companies-api` |
 | `log.level` | `LOG_LEVEL` | `debug`, `info`, `warn` or `error` |
 
 ## Development

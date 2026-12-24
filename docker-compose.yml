@@ -33,8 +33,19 @@ services:
       target: api
     environment:
       DATABASE_URL: postgres://companies:companies@postgres:5432/companies
+      JWT_PUBLIC_KEY_FILE: /keys/public.pem
+      JWT_ISSUER: companies-dev
+      JWT_AUDIENCE: companies-api
     ports:
       - "127.0.0.1:8080:8080"
+    volumes:
+      # Created by make dev-keys. Without the file, the service does not start.
+      - type: bind
+        source: ./keys/public.pem
+        target: /keys/public.pem
+        read_only: true
+        bind:
+          create_host_path: false
     depends_on:
       migrate:
         condition: service_completed_successfully

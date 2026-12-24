@@ -6,6 +6,9 @@ import (
 	"log/slog"
 	"net/http"
 	"time"
+
+	"github.com/katpap17/company-registry/internal/auth"
+	"github.com/katpap17/company-registry/internal/company"
 )
 
 // Config holds what the server needs.
@@ -15,6 +18,8 @@ type Config struct {
 	WriteTimeout time.Duration
 	Logger       *slog.Logger
 	PingDatabase func(context.Context) error
+	Companies    *company.Service
+	Verifier     *auth.Verifier
 }
 
 // NewServer returns a server with all routes of the service. The caller starts
@@ -23,6 +28,7 @@ func NewServer(cfg Config) *http.Server {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", health)
 	mux.HandleFunc("GET /readyz", ready(cfg.Logger, cfg.PingDatabase))
+	mux.Handle("POST /v1/companies", requireToken(cfg.Logger, cfg.Verifier, createCompany(cfg.Logger, cfg.Companies)))
 
 	// Each middleware wraps the one before it, so the last one runs first.
 	handler := recoverPanics(cfg.Logger, mux)

@@ -1,0 +1,86 @@
+package postgres
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+
+	"github.com/katpap17/company-registry/internal/company"
+)
+
+const uniqueViolation = "23505"
+
+// InTx runs fn in a transaction, and commits only if fn returns no error.
+func (db *DB) InTx(ctx context.Context, fn func(company.Tx) error) error {
+	// Begin transaction
+	beginCtx, cancel := context.WithTimeout(ctx, db.queryTimeout)
+	defer cancel()
+	pgTx, err := db.pool.Begin(beginCtx)
+	if err != nil {
+		return fmt.Errorf("begin the transaction: %w", err)
+	}
+	// Rollback if failed to commit
+	defer func() {
+		rollbackCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), db.queryTimeout)
+		defer cancel()
+		_ = pgTx.Rollback(rollbackCtx)
+	}()
+
+	// Run the function
+	if err := fn(&tx{pgTx: pgTx, queryTimeout: db.queryTimeout}); err != nil {
+		return err
+	}
+	// Commit
+	commitCtx, cancel := context.WithTimeout(ctx, db.queryTimeout)
+	defer cancel()
+	if err := pgTx.Commit(commitCtx); err != nil {
+		return fmt.Errorf("commit the transaction: %w", err)
+	}
+	return nil
+}
+
+// tx has the queries that run inside a transaction.
+type tx struct {
+	pgTx         pgx.Tx
+	queryTimeout time.Duration
+}
+
+func (t *tx) NameExists(ctx context.Context, name string) (bool, error) {
+	ctx, cancel := context.WithTimeout(ctx, t.queryTimeout)
+	defer cancel()
+
+	var exists bool
+	err := t.pgTx.QueryRow(ctx,
+		`SELECT EXISTS (SELECT 1 FROM companies WHERE lower(name) = lower($1))`, name).Scan(&exists)
+	if err != nil {
+		return false, fmt.Errorf("look for the company name: %w", err)
+	}
+	return exists, nil
+}
+
+func (t *tx) InsertCompany(ctx context.Context, c company.Company) error {
+	ctx, cancel := context.WithTimeout(ctx, t.queryTimeout)
+	defer cancel()
+
+	_, err := t.pgTx.Exec(ctx, `
+		INSERT INTO companies (id, name, description, employees, registered, type, created_at, updated_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+		c.ID, c.Name, c.Description, c.Employees, c.Registered, c.Type, c.CreatedAt, c.UpdatedAt)
+	if isNameTaken(err) {
+		return company.ErrNameTaken
+	}
+	if err != nil {
+		return fmt.Errorf("insert the company: %w", err)
+	}
+	return nil
+}
+
+func isNameTaken(err error) bool {
+	var pgErr *pgconn.PgError
+	return errors.As(err, &pgErr) &&
+		pgErr.Code == uniqueViolation && pgErr.ConstraintName == "companies_name_unique"
+}

@@ -20,6 +20,14 @@ database:
   query_timeout: 3s
 `
 
+func setRequiredEnv(t *testing.T) {
+	t.Helper()
+	t.Setenv("DATABASE_URL", "postgres://localhost/companies")
+	t.Setenv("JWT_PUBLIC_KEY_FILE", "public.pem")
+	t.Setenv("JWT_ISSUER", "issuer")
+	t.Setenv("JWT_AUDIENCE", "audience")
+}
+
 func TestLoadConfig(t *testing.T) {
 	tests := []struct {
 		name      string
@@ -90,7 +98,7 @@ func TestLoadConfig(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Setenv("LOG_LEVEL", tt.env)
-			t.Setenv("DATABASE_URL", "postgres://localhost/companies")
+			setRequiredEnv(t)
 			path := filepath.Join(t.TempDir(), "config.yaml")
 			if err := os.WriteFile(path, []byte(tt.file), 0o600); err != nil {
 				t.Fatal(err)
@@ -124,7 +132,7 @@ func TestLoadConfig(t *testing.T) {
 }
 
 func TestLoadConfigReadsAllSettings(t *testing.T) {
-	t.Setenv("DATABASE_URL", "postgres://localhost/companies")
+	setRequiredEnv(t)
 	t.Setenv("LOG_LEVEL", "info")
 	path := filepath.Join(t.TempDir(), "config.yaml")
 	if err := os.WriteFile(path, []byte(validSettings), 0o600); err != nil {
@@ -147,6 +155,7 @@ func TestLoadConfigReadsAllSettings(t *testing.T) {
 			MaxConnections: 10,
 			QueryTimeout:   3 * time.Second,
 		},
+		JWT: jwtConfig{PublicKeyFile: "public.pem", Issuer: "issuer", Audience: "audience"},
 		Log: logConfig{Level: "info"},
 	}
 	if cfg != want {
@@ -154,11 +163,19 @@ func TestLoadConfigReadsAllSettings(t *testing.T) {
 	}
 }
 
-func TestLoadConfigNeedsDatabaseURL(t *testing.T) {
-	t.Setenv("DATABASE_URL", "")
+func TestLoadConfigListsMissingEnvironmentVariables(t *testing.T) {
+	required := []string{"DATABASE_URL", "JWT_PUBLIC_KEY_FILE", "JWT_ISSUER", "JWT_AUDIENCE"}
+	for _, name := range required {
+		t.Setenv(name, "")
+	}
 	_, err := loadConfig("../../config.yaml")
-	if err == nil || !strings.Contains(err.Error(), "DATABASE_URL") {
-		t.Errorf("error = %v, want one that mentions DATABASE_URL", err)
+	if err == nil {
+		t.Fatal("expected an error")
+	}
+	for _, name := range required {
+		if !strings.Contains(err.Error(), name) {
+			t.Errorf("error %q does not mention %s", err, name)
+		}
 	}
 }
 
@@ -171,7 +188,7 @@ func TestLoadConfigMissingFile(t *testing.T) {
 
 func TestProjectConfigFileIsValid(t *testing.T) {
 	t.Setenv("LOG_LEVEL", "")
-	t.Setenv("DATABASE_URL", "postgres://localhost/companies")
+	setRequiredEnv(t)
 	if _, err := loadConfig("../../config.yaml"); err != nil {
 		t.Fatal(err)
 	}

@@ -14,6 +14,7 @@ import (
 type config struct {
 	HTTP     httpConfig     `yaml:"http"`
 	Database databaseConfig `yaml:"database"`
+	JWT      jwtConfig      `yaml:"-"` // only from environment variables
 	Log      logConfig      `yaml:"log"`
 }
 
@@ -63,6 +64,27 @@ func (c databaseConfig) check() []error {
 	return problems
 }
 
+type jwtConfig struct {
+	PublicKeyFile string
+	Issuer        string
+	Audience      string
+}
+
+// check returns one error for every setting that is missing.
+func (c jwtConfig) check() []error {
+	var problems []error
+	if c.PublicKeyFile == "" {
+		problems = append(problems, errors.New("the environment variable JWT_PUBLIC_KEY_FILE is missing"))
+	}
+	if c.Issuer == "" {
+		problems = append(problems, errors.New("the environment variable JWT_ISSUER is missing"))
+	}
+	if c.Audience == "" {
+		problems = append(problems, errors.New("the environment variable JWT_AUDIENCE is missing"))
+	}
+	return problems
+}
+
 type logConfig struct {
 	Level string `yaml:"level"`
 }
@@ -108,12 +130,16 @@ func loadConfig(path string) (config, error) {
 	}
 
 	cfg.Database.URL = os.Getenv("DATABASE_URL")
+	cfg.JWT.PublicKeyFile = os.Getenv("JWT_PUBLIC_KEY_FILE")
+	cfg.JWT.Issuer = os.Getenv("JWT_ISSUER")
+	cfg.JWT.Audience = os.Getenv("JWT_AUDIENCE")
 	if level := os.Getenv("LOG_LEVEL"); level != "" {
 		cfg.Log.Level = level
 	}
 
 	problems = append(problems, cfg.HTTP.check()...)
 	problems = append(problems, cfg.Database.check()...)
+	problems = append(problems, cfg.JWT.check()...)
 	if _, err := cfg.Log.slogLevel(); err != nil {
 		problems = append(problems, err)
 	}

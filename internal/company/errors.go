@@ -1,6 +1,12 @@
 package company
 
-import "strings"
+import (
+	"errors"
+	"strings"
+)
+
+// ErrNameTaken means that another company has this name.
+var ErrNameTaken = errors.New("another company has this name")
 
 // FieldError says what is wrong with one field.
 type FieldError struct {
