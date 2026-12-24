@@ -11,6 +11,7 @@ import (
 	"syscall"
 
 	"github.com/katpap17/company-registry/internal/httpapi"
+	"github.com/katpap17/company-registry/internal/postgres"
 )
 
 func main() {
@@ -40,11 +41,22 @@ func main() {
 
 // run serves requests until ctx is cancelled, then finishes the open ones.
 func run(ctx context.Context, cfg config, logger *slog.Logger) error {
+	db, err := postgres.New(ctx, postgres.Config{
+		URL:            cfg.Database.URL,
+		MaxConnections: cfg.Database.MaxConnections,
+		QueryTimeout:   cfg.Database.QueryTimeout,
+	})
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+
 	server := httpapi.NewServer(httpapi.Config{
 		Addr:         cfg.HTTP.Addr,
 		ReadTimeout:  cfg.HTTP.ReadTimeout,
 		WriteTimeout: cfg.HTTP.WriteTimeout,
 		Logger:       logger,
+		PingDatabase: db.Ping,
 	})
 
 	logger.Info("companies service starting", "addr", server.Addr)

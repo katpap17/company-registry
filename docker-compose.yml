@@ -1,0 +1,43 @@
+# For local use only. The passwords here protect nothing real.
+services:
+  postgres:
+    image: postgres:18.7-alpine3.25
+    environment:
+      POSTGRES_USER: companies
+      POSTGRES_PASSWORD: companies
+      POSTGRES_DB: companies
+    ports:
+      - "127.0.0.1:5433:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql
+    healthcheck:
+      # With -h, this fails while the image is still setting up the database.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "companies", "-d", "companies"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  migrate:
+    build:
+      context: .
+      target: migrate
+    environment:
+      GOOSE_DBSTRING: postgres://companies:companies@postgres:5432/companies
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  api:
+    build:
+      context: .
+      target: api
+    environment:
+      DATABASE_URL: postgres://companies:companies@postgres:5432/companies
+    ports:
+      - "127.0.0.1:8080:8080"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+volumes:
+  postgres-data:

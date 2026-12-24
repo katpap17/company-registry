@@ -3,5 +3,8 @@ http:
   read_timeout: 5s
   write_timeout: 10s
   shutdown_timeout: 15s
+database:
+  max_connections: 10
+  query_timeout: 3s
 log:
   level: info

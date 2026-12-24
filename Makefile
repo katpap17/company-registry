@@ -1,4 +1,10 @@
-.PHONY: fmt lint test
+.PHONY: up down fmt lint test
+
+up:
+	docker compose up -d --build
+
+down:
+	docker compose down
 
 fmt:
 	gofmt -w .

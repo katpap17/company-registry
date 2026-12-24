@@ -2,12 +2,21 @@ package main
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"net"
 	"net/http"
+	"syscall"
 	"testing"
 	"time"
 )
+
+// unusedDatabase is enough to start, because connections open only when needed.
+var unusedDatabase = databaseConfig{
+	URL:            "postgres://127.0.0.1:1/companies",
+	MaxConnections: 1,
+	QueryTimeout:   time.Second,
+}
 
 func TestRunStartsAnswersAndStops(t *testing.T) {
 	// Ask the system for a free port, then release it for the server.
@@ -20,12 +29,15 @@ func TestRunStartsAnswersAndStops(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	cfg := config{HTTP: httpConfig{
-		Addr:            addr,
-		ReadTimeout:     5 * time.Second,
-		WriteTimeout:    5 * time.Second,
-		ShutdownTimeout: 5 * time.Second,
-	}}
+	cfg := config{
+		HTTP: httpConfig{
+			Addr:            addr,
+			ReadTimeout:     5 * time.Second,
+			WriteTimeout:    5 * time.Second,
+			ShutdownTimeout: 5 * time.Second,
+		},
+		Database: unusedDatabase,
+	}
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	result := make(chan error, 1)
@@ -66,8 +78,12 @@ func TestRunFailsWhenThePortIsTaken(t *testing.T) {
 	}
 	defer func() { _ = listener.Close() }()
 
-	cfg := config{HTTP: httpConfig{Addr: listener.Addr().String()}}
-	if err := run(t.Context(), cfg, slog.New(slog.DiscardHandler)); err == nil {
-		t.Error("expected an error")
+	cfg := config{
+		HTTP:     httpConfig{Addr: listener.Addr().String()},
+		Database: unusedDatabase,
+	}
+	err = run(t.Context(), cfg, slog.New(slog.DiscardHandler))
+	if !errors.Is(err, syscall.EADDRINUSE) {
+		t.Errorf("error = %v, want one that says the port is taken", err)
 	}
 }

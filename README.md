@@ -6,6 +6,7 @@ A Go microservice for managing companies.
 
 - Go 1.27.5 or newer
 - make
+- Docker with Compose 2
 
 ## Run
 
@@ -19,12 +20,17 @@ Settings are in `config.yaml`. An environment variable wins over the file.
 | `http.read_timeout` | | Longest time to read a request, such as `5s` |
 | `http.write_timeout` | | Longest time to answer a request, such as `10s` |
 | `http.shutdown_timeout` | | How long to wait for open requests when stopping, such as `15s` |
+| `database.max_connections` | | Most database connections open at once, such as `10` |
+| `database.query_timeout` | | Longest time for one query, such as `3s` |
+| | `DATABASE_URL` (required) | Database address, such as `postgres://user:pass@db:5432/companies` |
 | `log.level` | `LOG_LEVEL` | `debug`, `info`, `warn` or `error` |
 
 ## Development
 
 | Command | What it does |
 | --- | --- |
+| `make up` | Builds and starts everything |
+| `make down` | Stops everything and keeps the data |
 | `make fmt` | Formats the code |
 | `make lint` | Checks the formatting and runs `go vet` |
 | `make test` | Runs the unit tests |

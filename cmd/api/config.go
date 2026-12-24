@@ -12,8 +12,9 @@ import (
 )
 
 type config struct {
-	HTTP httpConfig `yaml:"http"`
-	Log  logConfig  `yaml:"log"`
+	HTTP     httpConfig     `yaml:"http"`
+	Database databaseConfig `yaml:"database"`
+	Log      logConfig      `yaml:"log"`
 }
 
 type httpConfig struct {
@@ -37,6 +38,27 @@ func (c httpConfig) check() []error {
 	}
 	if c.ShutdownTimeout <= 0 {
 		problems = append(problems, errors.New("http.shutdown_timeout must be more than zero, such as 15s"))
+	}
+	return problems
+}
+
+type databaseConfig struct {
+	URL            string        `yaml:"-"` // secret, only from DATABASE_URL
+	MaxConnections int32         `yaml:"max_connections"`
+	QueryTimeout   time.Duration `yaml:"query_timeout"`
+}
+
+// check returns one error for every setting that is missing or invalid.
+func (c databaseConfig) check() []error {
+	var problems []error
+	if c.URL == "" {
+		problems = append(problems, errors.New("the environment variable DATABASE_URL is missing"))
+	}
+	if c.MaxConnections <= 0 {
+		problems = append(problems, errors.New("database.max_connections must be more than zero"))
+	}
+	if c.QueryTimeout <= 0 {
+		problems = append(problems, errors.New("database.query_timeout must be more than zero, such as 3s"))
 	}
 	return problems
 }
@@ -85,11 +107,13 @@ func loadConfig(path string) (config, error) {
 		problems = append(problems, err)
 	}
 
+	cfg.Database.URL = os.Getenv("DATABASE_URL")
 	if level := os.Getenv("LOG_LEVEL"); level != "" {
 		cfg.Log.Level = level
 	}
 
 	problems = append(problems, cfg.HTTP.check()...)
+	problems = append(problems, cfg.Database.check()...)
 	if _, err := cfg.Log.slogLevel(); err != nil {
 		problems = append(problems, err)
 	}

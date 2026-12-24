@@ -8,13 +8,16 @@ import (
 	"time"
 )
 
-// validHTTP is the http part of the file, for tests about other settings.
-const validHTTP = `
+// validSettings is everything in the file except the log level.
+const validSettings = `
 http:
   addr: ":8080"
   read_timeout: 5s
   write_timeout: 10s
   shutdown_timeout: 15s
+database:
+  max_connections: 10
+  query_timeout: 3s
 `
 
 func TestLoadConfig(t *testing.T) {
@@ -28,23 +31,23 @@ func TestLoadConfig(t *testing.T) {
 	}{
 		{
 			name:      "value from the file",
-			file:      validHTTP + "log:\n  level: warn\n",
+			file:      validSettings + "log:\n  level: warn\n",
 			wantLevel: "warn",
 		},
 		{
 			name:      "environment variable wins over the file",
-			file:      validHTTP + "log:\n  level: warn\n",
+			file:      validSettings + "log:\n  level: warn\n",
 			env:       "debug",
 			wantLevel: "debug",
 		},
 		{
 			name:     "invalid level in the file",
-			file:     validHTTP + "log:\n  level: loud\n",
+			file:     validSettings + "log:\n  level: loud\n",
 			wantErrs: []string{`"loud"`},
 		},
 		{
 			name:     "invalid level in the environment",
-			file:     validHTTP + "log:\n  level: info\n",
+			file:     validSettings + "log:\n  level: info\n",
 			env:      "loud",
 			wantErrs: []string{`"loud"`},
 		},
@@ -61,7 +64,7 @@ func TestLoadConfig(t *testing.T) {
 		},
 		{
 			name:     "second document",
-			file:     validHTTP + "log:\n  level: info\n---\nlog:\n  level: debug\n",
+			file:     validSettings + "log:\n  level: info\n---\nlog:\n  level: debug\n",
 			wantErrs: []string{"config.yaml"},
 		},
 		{
@@ -70,10 +73,11 @@ func TestLoadConfig(t *testing.T) {
 			wantErrs: []string{"colour", "levl", "log.level"},
 		},
 		{
-			name: "missing http settings",
+			name: "missing settings",
 			file: "log:\n  level: info\n",
 			wantErrs: []string{
 				"http.addr", "http.read_timeout", "http.write_timeout", "http.shutdown_timeout",
+				"database.max_connections", "database.query_timeout",
 			},
 		},
 		{
@@ -86,6 +90,7 @@ func TestLoadConfig(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Setenv("LOG_LEVEL", tt.env)
+			t.Setenv("DATABASE_URL", "postgres://localhost/companies")
 			path := filepath.Join(t.TempDir(), "config.yaml")
 			if err := os.WriteFile(path, []byte(tt.file), 0o600); err != nil {
 				t.Fatal(err)
@@ -118,10 +123,11 @@ func TestLoadConfig(t *testing.T) {
 	}
 }
 
-func TestLoadConfigReadsHTTPSettings(t *testing.T) {
+func TestLoadConfigReadsAllSettings(t *testing.T) {
+	t.Setenv("DATABASE_URL", "postgres://localhost/companies")
 	t.Setenv("LOG_LEVEL", "info")
 	path := filepath.Join(t.TempDir(), "config.yaml")
-	if err := os.WriteFile(path, []byte(validHTTP), 0o600); err != nil {
+	if err := os.WriteFile(path, []byte(validSettings), 0o600); err != nil {
 		t.Fatal(err)
 	}
 
@@ -129,14 +135,30 @@ func TestLoadConfigReadsHTTPSettings(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := httpConfig{
-		Addr:            ":8080",
-		ReadTimeout:     5 * time.Second,
-		WriteTimeout:    10 * time.Second,
-		ShutdownTimeout: 15 * time.Second,
+	want := config{
+		HTTP: httpConfig{
+			Addr:            ":8080",
+			ReadTimeout:     5 * time.Second,
+			WriteTimeout:    10 * time.Second,
+			ShutdownTimeout: 15 * time.Second,
+		},
+		Database: databaseConfig{
+			URL:            "postgres://localhost/companies",
+			MaxConnections: 10,
+			QueryTimeout:   3 * time.Second,
+		},
+		Log: logConfig{Level: "info"},
 	}
-	if cfg.HTTP != want {
-		t.Errorf("http settings = %+v, want %+v", cfg.HTTP, want)
+	if cfg != want {
+		t.Errorf("settings = %+v, want %+v", cfg, want)
+	}
+}
+
+func TestLoadConfigNeedsDatabaseURL(t *testing.T) {
+	t.Setenv("DATABASE_URL", "")
+	_, err := loadConfig("../../config.yaml")
+	if err == nil || !strings.Contains(err.Error(), "DATABASE_URL") {
+		t.Errorf("error = %v, want one that mentions DATABASE_URL", err)
 	}
 }
 
@@ -149,6 +171,7 @@ func TestLoadConfigMissingFile(t *testing.T) {
 
 func TestProjectConfigFileIsValid(t *testing.T) {
 	t.Setenv("LOG_LEVEL", "")
+	t.Setenv("DATABASE_URL", "postgres://localhost/companies")
 	if _, err := loadConfig("../../config.yaml"); err != nil {
 		t.Fatal(err)
 	}
