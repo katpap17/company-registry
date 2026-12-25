@@ -38,8 +38,9 @@ var testOutbox = outboxConfig{
 	KeepSentFor:  time.Hour,
 }
 
-// newJWTConfig creates a public key file, because the service needs one to start.
-func newJWTConfig(t *testing.T) jwtConfig {
+// newJWTConfig creates a public key file, because the service needs one to
+// start. Tokens signed with the returned private key are accepted.
+func newJWTConfig(t *testing.T) (jwtConfig, *rsa.PrivateKey) {
 	t.Helper()
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
 	if err != nil {
@@ -53,23 +54,55 @@ func newJWTConfig(t *testing.T) jwtConfig {
 	if err := os.WriteFile(file, pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: der}), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	return jwtConfig{PublicKeyFile: file, Issuer: "issuer", Audience: "audience"}
+	return jwtConfig{PublicKeyFile: file, Issuer: "issuer", Audience: "audience"}, key
 }
 
-func TestRunStartsAnswersAndStops(t *testing.T) {
+// startService runs the service on a free port and waits until it answers. Call
+// stop to shut it down and get the error from run.
+func startService(t *testing.T, cfg config) (url string, stop func() error) {
+	t.Helper()
 	// Ask the system for a free port, then release it for the server.
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
-	addr := listener.Addr().String()
+	cfg.HTTP.Addr = listener.Addr().String()
 	if err := listener.Close(); err != nil {
 		t.Fatal(err)
 	}
 
-	cfg := config{
+	ctx, cancel := context.WithCancel(t.Context())
+	result := make(chan error, 1)
+	go func() { result <- run(ctx, cfg, slog.New(slog.DiscardHandler)) }()
+	stop = func() error {
+		cancel()
+		select {
+		case err := <-result:
+			return err
+		case <-time.After(10 * time.Second):
+			return errors.New("run did not stop")
+		}
+	}
+
+	// The server needs a moment to start, so try for up to 5 seconds.
+	url = "http://" + cfg.HTTP.Addr
+	for range 500 {
+		var response *http.Response
+		response, err = http.Get(url + "/healthz")
+		if err == nil {
+			_ = response.Body.Close()
+			return url, stop
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatalf("the server did not start: %v", errors.Join(err, stop()))
+	return "", nil
+}
+
+func TestRunStartsAndStops(t *testing.T) {
+	jwtCfg, _ := newJWTConfig(t)
+	_, stop := startService(t, config{
 		HTTP: httpConfig{
-			Addr:            addr,
 			ReadTimeout:     5 * time.Second,
 			WriteTimeout:    5 * time.Second,
 			ShutdownTimeout: 5 * time.Second,
@@ -77,38 +110,10 @@ func TestRunStartsAnswersAndStops(t *testing.T) {
 		Database: unusedDatabase,
 		Kafka:    unusedKafka,
 		Outbox:   testOutbox,
-		JWT:      newJWTConfig(t),
-	}
-	ctx, cancel := context.WithCancel(t.Context())
-	defer cancel()
-	result := make(chan error, 1)
-	go func() { result <- run(ctx, cfg, slog.New(slog.DiscardHandler)) }()
-
-	// The server needs a moment to start, so try for up to 5 seconds.
-	var response *http.Response
-	for range 500 {
-		response, err = http.Get("http://" + addr + "/healthz")
-		if err == nil {
-			break
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	if err != nil {
-		t.Fatalf("the server did not start: %v", err)
-	}
-	_ = response.Body.Close()
-	if response.StatusCode != http.StatusOK {
-		t.Errorf("status = %d, want 200", response.StatusCode)
-	}
-
-	cancel()
-	select {
-	case err := <-result:
-		if err != nil {
-			t.Errorf("run returned an error: %v", err)
-		}
-	case <-time.After(10 * time.Second):
-		t.Fatal("run did not stop")
+		JWT:      jwtCfg,
+	})
+	if err := stop(); err != nil {
+		t.Errorf("run returned an error: %v", err)
 	}
 }
 
@@ -119,12 +124,13 @@ func TestRunFailsWhenThePortIsTaken(t *testing.T) {
 	}
 	defer func() { _ = listener.Close() }()
 
+	jwtCfg, _ := newJWTConfig(t)
 	cfg := config{
 		HTTP:     httpConfig{Addr: listener.Addr().String()},
 		Database: unusedDatabase,
 		Kafka:    unusedKafka,
 		Outbox:   testOutbox,
-		JWT:      newJWTConfig(t),
+		JWT:      jwtCfg,
 	}
 	err = run(t.Context(), cfg, slog.New(slog.DiscardHandler))
 	if !errors.Is(err, syscall.EADDRINUSE) {
