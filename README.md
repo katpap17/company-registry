@@ -1,6 +1,6 @@
 # Companies service
 
-A Go microservice for managing companies. 
+A Go microservice that creates, reads, changes and deletes companies. 
 
 ## Requirements
 
@@ -10,6 +10,53 @@ A Go microservice for managing companies.
 - Docker with Compose 2
 
 ## Run
+
+```sh
+make dev-keys   # once, creates the keys for local tokens
+make up         # starts Postgres, Kafka and the service on port 8080
+```
+
+`make down` stops everything and keeps the companies.
+
+## Try it
+
+Get a token.
+
+```sh
+TOKEN=$(make -s token)
+```
+To see the events, run `make events` in a second terminal before you make changes. 
+
+Create a company:
+
+```sh
+curl -i localhost:8080/v1/companies -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" -d '{"name":"Acme","description":"Makes everything","employees":25,"registered":true,"type":"NonProfit"}'
+```
+
+Copy the `id` from the answer:
+
+```sh
+ID=paste-the-id-here
+```
+
+Get, patch and delete it:
+
+```sh
+curl -i localhost:8080/v1/companies/$ID
+curl -i -X PATCH localhost:8080/v1/companies/$ID -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/merge-patch+json" -d '{"employees":50}'
+curl -i -X DELETE localhost:8080/v1/companies/$ID -H "Authorization: Bearer $TOKEN"
+```
+
+All requests and errors are described in [api/openapi.yaml](api/openapi.yaml).
+
+## Test
+
+```sh
+make test               # unit tests
+make test-integration   # all tests, with their own Postgres and Kafka in Docker
+```
+
+You do not need to run `make up` first. The integration tests start their own containers and remove them afterwards. They use other ports than `make up`, so both can run at the same time.
 
 ## Configuration
 
@@ -35,10 +82,6 @@ Settings are in `config.yaml`. Secrets and values that differ between environmen
 | | `JWT_ISSUER` (required) | Who must have issued the tokens, such as `companies-dev` |
 | | `JWT_AUDIENCE` (required) | Who the tokens must be for, such as `companies-api` |
 | `log.level` | `LOG_LEVEL` | `debug`, `info`, `warn` or `error` |
-
-## API
-
-The API is described in [api/openapi.yaml](api/openapi.yaml)
 
 ## Development
 
