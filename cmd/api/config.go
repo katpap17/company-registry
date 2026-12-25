@@ -92,6 +92,7 @@ type outboxConfig struct {
 	PollInterval time.Duration `yaml:"poll_interval"`
 	BatchSize    int           `yaml:"batch_size"`
 	WaitMax      time.Duration `yaml:"wait_max"`
+	KeepSentFor  time.Duration `yaml:"keep_sent_for"`
 }
 
 // check returns one error for every setting that is missing or invalid.
@@ -105,6 +106,9 @@ func (c outboxConfig) check() []error {
 	}
 	if c.WaitMax <= 0 {
 		problems = append(problems, errors.New("outbox.wait_max must be more than zero, such as 1m"))
+	}
+	if c.KeepSentFor <= 0 {
+		problems = append(problems, errors.New("outbox.keep_sent_for must be more than zero, such as 168h"))
 	}
 	return problems
 }

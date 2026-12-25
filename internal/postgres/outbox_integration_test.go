@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"slices"
 	"testing"
+	"time"
 	"uuid"
 
 	"github.com/jackc/pgx/v5"
@@ -159,5 +160,34 @@ func TestOnlyOneWorkerGetsTheLock(t *testing.T) {
 	err = db.InOutboxTx(t.Context(), func(third outbox.Tx) error { return checkLock(third, true) })
 	if err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestDeleteSentKeepsNewAndUnsentEvents(t *testing.T) {
+	db := newTestDB(t)
+	_, err := db.pool.Exec(t.Context(), `
+		INSERT INTO outbox (event_id, company_id, event_type, payload, created_at, sent_at) VALUES
+			(gen_random_uuid(), gen_random_uuid(), 'old', '{}', now() - interval '8 days', now() - interval '8 days'),
+			(gen_random_uuid(), gen_random_uuid(), 'new', '{}', now() - interval '8 days', now() - interval '6 days'),
+			(gen_random_uuid(), gen_random_uuid(), 'unsent', '{}', now() - interval '8 days', NULL)`)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	deleted, err := db.DeleteSent(t.Context(), time.Now().Add(-7*24*time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if deleted != 1 {
+		t.Errorf("deleted %d events, want 1", deleted)
+	}
+
+	rows, _ := db.pool.Query(t.Context(), "SELECT event_type FROM outbox ORDER BY id")
+	left, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"new", "unsent"}; !slices.Equal(left, want) {
+		t.Errorf("events left = %v, want %v", left, want)
 	}
 }

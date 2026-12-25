@@ -26,6 +26,7 @@ outbox:
   poll_interval: 1s
   batch_size: 100
   wait_max: 1m
+  keep_sent_for: 168h
 `
 
 func setRequiredEnv(t *testing.T) {
@@ -96,7 +97,7 @@ func TestLoadConfig(t *testing.T) {
 				"http.addr", "http.read_timeout", "http.write_timeout", "http.shutdown_timeout",
 				"database.max_connections", "database.query_timeout",
 				"kafka.topic", "kafka.send_timeout",
-				"outbox.poll_interval", "outbox.batch_size", "outbox.wait_max",
+				"outbox.poll_interval", "outbox.batch_size", "outbox.wait_max", "outbox.keep_sent_for",
 			},
 		},
 		{
@@ -171,9 +172,14 @@ func TestLoadConfigReadsAllSettings(t *testing.T) {
 			Topic:       "events",
 			SendTimeout: 5 * time.Second,
 		},
-		Outbox: outboxConfig{PollInterval: time.Second, BatchSize: 100, WaitMax: time.Minute},
-		JWT:    jwtConfig{PublicKeyFile: "public.pem", Issuer: "issuer", Audience: "audience"},
-		Log:    logConfig{Level: "info"},
+		Outbox: outboxConfig{
+			PollInterval: time.Second,
+			BatchSize:    100,
+			WaitMax:      time.Minute,
+			KeepSentFor:  168 * time.Hour,
+		},
+		JWT: jwtConfig{PublicKeyFile: "public.pem", Issuer: "issuer", Audience: "audience"},
+		Log: logConfig{Level: "info"},
 	}
 	if !reflect.DeepEqual(cfg, want) {
 		t.Errorf("settings = %+v, want %+v", cfg, want)

@@ -81,6 +81,7 @@ func run(ctx context.Context, cfg config, logger *slog.Logger) error {
 		PollInterval:    cfg.Outbox.PollInterval,
 		BatchSize:       cfg.Outbox.BatchSize,
 		WaitMax:         cfg.Outbox.WaitMax,
+		KeepSentFor:     cfg.Outbox.KeepSentFor,
 		ShutdownTimeout: cfg.HTTP.ShutdownTimeout,
 		Logger:          logger,
 		Store:           db,
@@ -102,9 +103,10 @@ func run(ctx context.Context, cfg config, logger *slog.Logger) error {
 	// Start the worker. When run returns, stop it and wait for it, before the
 	// connections above are closed.
 	ctx, stopWorker := context.WithCancel(ctx)
-	var background sync.WaitGroup
-	background.Go(func() { worker.Run(ctx) })
-	defer background.Wait()
+	var wg sync.WaitGroup
+	wg.Go(func() { worker.Run(ctx) })
+	wg.Go(func() { worker.RunCleanup(ctx) })
+	defer wg.Wait()
 	defer stopWorker()
 
 	// Start the server

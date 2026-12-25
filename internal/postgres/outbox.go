@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 
@@ -36,6 +37,18 @@ func (t *tx) InsertEvent(ctx context.Context, e company.Event) error {
 // InOutboxTx is inTx for the worker.
 func (db *DB) InOutboxTx(ctx context.Context, fn func(outbox.Tx) error) error {
 	return db.inTx(ctx, func(t *tx) error { return fn(t) })
+}
+
+func (db *DB) DeleteSent(ctx context.Context, before time.Time) (int64, error) {
+	ctx, cancel := context.WithTimeout(ctx, db.queryTimeout)
+	defer cancel()
+
+	// Unsent events are always kept, because their sent_at is empty.
+	result, err := db.pool.Exec(ctx, `DELETE FROM outbox WHERE sent_at < $1`, before)
+	if err != nil {
+		return 0, fmt.Errorf("delete the old events: %w", err)
+	}
+	return result.RowsAffected(), nil
 }
 
 // LockOutbox does not wait. Postgres releases the lock when the transaction

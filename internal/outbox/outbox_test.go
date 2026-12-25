@@ -14,7 +14,8 @@ import (
 type fakeStore struct {
 	unsent      []Message
 	beforeBatch func() error
-	otherWorker bool // another worker has the lock
+	otherWorker bool        // another worker has the lock
+	cleanups    []time.Time // the time given to each DeleteSent
 }
 
 func (s *fakeStore) InOutboxTx(_ context.Context, fn func(Tx) error) error {
@@ -40,6 +41,11 @@ func (s *fakeStore) MarkSent(ctx context.Context, ids []int64) error {
 	return nil
 }
 
+func (s *fakeStore) DeleteSent(_ context.Context, before time.Time) (int64, error) {
+	s.cleanups = append(s.cleanups, before)
+	return 0, nil
+}
+
 type fakePublisher func(ctx context.Context, m Message) error
 
 func (f fakePublisher) Publish(ctx context.Context, m Message) error { return f(ctx, m) }
@@ -57,6 +63,7 @@ func newTestWorker(store Store, publish fakePublisher) *Worker {
 		PollInterval:    3 * time.Second,
 		BatchSize:       10,
 		WaitMax:         10 * time.Second,
+		KeepSentFor:     24 * time.Hour,
 		ShutdownTimeout: 15 * time.Second,
 		Logger:          slog.New(slog.DiscardHandler),
 		Store:           store,
@@ -170,4 +177,21 @@ func TestRunFinishesTheBatchWhenStopped(t *testing.T) {
 			})
 		})
 	}
+}
+
+func TestRunCleanupDeletesOldEventsEveryHour(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		start := time.Now()
+		ctx, cancel := context.WithTimeout(t.Context(), 150*time.Minute)
+		defer cancel()
+		store := &fakeStore{}
+		newTestWorker(store, nil).RunCleanup(ctx)
+
+		// Once at the start and then every hour, each time keeping one day.
+		oldest := start.Add(-24 * time.Hour)
+		want := []time.Time{oldest, oldest.Add(time.Hour), oldest.Add(2 * time.Hour)}
+		if !slices.EqualFunc(store.cleanups, want, time.Time.Equal) {
+			t.Errorf("deleted events sent before %v, want %v", store.cleanups, want)
+		}
+	})
 }

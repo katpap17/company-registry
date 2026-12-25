@@ -31,7 +31,12 @@ var unusedKafka = kafkaConfig{
 	SendTimeout: time.Second,
 }
 
-var testOutbox = outboxConfig{PollInterval: time.Second, BatchSize: 1, WaitMax: time.Second}
+var testOutbox = outboxConfig{
+	PollInterval: time.Second,
+	BatchSize:    1,
+	WaitMax:      time.Second,
+	KeepSentFor:  time.Hour,
+}
 
 // newJWTConfig creates a public key file, because the service needs one to start.
 func newJWTConfig(t *testing.T) jwtConfig {

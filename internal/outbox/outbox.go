@@ -25,6 +25,8 @@ type Publisher interface {
 // Store has the saved events. InOutboxTx runs the function in one transaction.
 type Store interface {
 	InOutboxTx(ctx context.Context, fn func(Tx) error) error
+	// DeleteSent deletes the events sent before this time, and returns how many.
+	DeleteSent(ctx context.Context, before time.Time) (int64, error)
 }
 
 // Tx is what can be done inside a transaction.
@@ -37,11 +39,14 @@ type Tx interface {
 	MarkSent(ctx context.Context, ids []int64) error
 }
 
+const cleanupInterval = time.Hour
+
 // Config holds what the worker needs.
 type Config struct {
 	PollInterval    time.Duration
 	BatchSize       int
 	WaitMax         time.Duration
+	KeepSentFor     time.Duration
 	ShutdownTimeout time.Duration
 	Logger          *slog.Logger
 	Store           Store
@@ -61,7 +66,6 @@ func NewWorker(cfg Config) *Worker {
 func (w *Worker) Run(ctx context.Context) {
 	wait := w.cfg.PollInterval
 	for ctx.Err() == nil {
-
 		sent, err := w.sendBatch(context.Background())
 
 		if err != nil {
@@ -79,6 +83,30 @@ func (w *Worker) Run(ctx context.Context) {
 		case <-time.After(wait):
 		}
 	}
+}
+
+// RunCleanup deletes old events now and then every hour, until ctx is cancelled.
+func (w *Worker) RunCleanup(ctx context.Context) {
+	ticker := time.NewTicker(cleanupInterval)
+	defer ticker.Stop()
+	for {
+		w.deleteOldEvents(context.Background())
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+	}
+}
+
+// deleteOldEvents only logs a failure, because the next cleanup tries again.
+func (w *Worker) deleteOldEvents(ctx context.Context) {
+	deleted, err := w.cfg.Store.DeleteSent(ctx, time.Now().Add(-w.cfg.KeepSentFor))
+	if err != nil {
+		w.cfg.Logger.Error("deleting old events failed", "error", err)
+		return
+	}
+	w.cfg.Logger.Info("old events deleted", "count", deleted)
 }
 
 // sendBatch sends the oldest events one at a time and stops at the first

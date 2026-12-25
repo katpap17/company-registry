@@ -13,5 +13,6 @@ outbox:
   poll_interval: 1s
   batch_size: 100
   wait_max: 1m
+  keep_sent_for: 168h
 log:
   level: info
