@@ -36,6 +36,10 @@ Settings are in `config.yaml`. Secrets and values that differ between environmen
 | | `JWT_AUDIENCE` (required) | Who the tokens must be for, such as `companies-api` |
 | `log.level` | `LOG_LEVEL` | `debug`, `info`, `warn` or `error` |
 
+## API
+
+The API is described in [api/openapi.yaml](api/openapi.yaml)
+
 ## Development
 
 | Command | What it does |

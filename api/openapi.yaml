@@ -1,0 +1,371 @@
+openapi: 3.1.0
+info:
+  title: Companies service
+  version: 1.0.0
+  description: |
+    Creates, reads, changes and deletes companies.
+
+    Every response has an `X-Request-ID` header. The logs contain the same ID.
+servers:
+- url: http://localhost:8080
+  description: Local setup
+
+paths:
+  /v1/companies:
+    post:
+      operationId: createCompany
+      summary: Create a company
+      tags: [ Companies ]
+      security:
+      - token: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateCompany'
+      responses:
+        '201':
+          description: The company was created.
+          headers:
+            Location:
+              description: Path of the new company
+              schema:
+                type: string
+              example: /v1/companies/7b0c5c0e-8a0f-4c57-9a55-2f6f0f3d1a11
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Company'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '409':
+          $ref: '#/components/responses/NameTaken'
+        '413':
+          $ref: '#/components/responses/BodyTooLarge'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /v1/companies/{id}:
+    parameters:
+    - name: id
+      in: path
+      required: true
+      description: ID of the company
+      schema:
+        type: string
+        format: uuid
+    get:
+      operationId: getCompany
+      summary: Get a company
+      description: Needs no token.
+      tags: [ Companies ]
+      responses:
+        '200':
+          description: The company.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Company'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '404':
+          $ref: '#/components/responses/CompanyNotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    patch:
+      operationId: patchCompany
+      summary: Change some fields of a company
+      description: |
+        Fields that are not sent stay as
+        they are, and `"description": null` clears the description.
+      tags: [ Companies ]
+      security:
+      - token: []
+      requestBody:
+        required: true
+        content:
+          application/merge-patch+json:
+            schema:
+              $ref: '#/components/schemas/PatchCompany'
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchCompany'
+      responses:
+        '200':
+          description: The company after the change.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Company'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/CompanyNotFound'
+        '409':
+          $ref: '#/components/responses/NameTaken'
+        '413':
+          $ref: '#/components/responses/BodyTooLarge'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    delete:
+      operationId: deleteCompany
+      summary: Delete a company
+      tags: [ Companies ]
+      security:
+      - token: []
+      responses:
+        '204':
+          description: The company was deleted.
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/CompanyNotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /healthz:
+    get:
+      operationId: health
+      summary: Check that the service is running
+      tags: [ Health ]
+      responses:
+        '200':
+          description: The service is running.
+  /readyz:
+    get:
+      operationId: ready
+      summary: Check that the service can reach the database
+      tags: [ Health ]
+      responses:
+        '200':
+          description: The database can be reached.
+        '503':
+          description: The database cannot be reached.
+
+components:
+  securitySchemes:
+    token:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: JWT token.
+
+  schemas:
+    Name:
+      type: string
+      minLength: 1
+      maxLength: 15
+      description: |
+        Unique, ignoring capital letters. Spaces at the start and end are
+        removed before the length is checked.
+      examples: [ Acme ]
+    Description:
+      type: [ string, 'null' ]
+      maxLength: 3000
+      examples: [ Makes everything ]
+    Employees:
+      type: integer
+      format: int32
+      minimum: 0
+      examples: [ 25 ]
+    Registered:
+      type: boolean
+      examples: [ true ]
+    Type:
+      type: string
+      enum: [ Corporations, NonProfit, Cooperative, Sole Proprietorship ]
+
+    Company:
+      type: object
+      required: [ id, name, description, employees, registered, type, created_at, updated_at ]
+      properties:
+        id:
+          type: string
+          format: uuid
+          examples: [ 7b0c5c0e-8a0f-4c57-9a55-2f6f0f3d1a11 ]
+        name:
+          $ref: '#/components/schemas/Name'
+        description:
+          $ref: '#/components/schemas/Description'
+        employees:
+          $ref: '#/components/schemas/Employees'
+        registered:
+          $ref: '#/components/schemas/Registered'
+        type:
+          $ref: '#/components/schemas/Type'
+        created_at:
+          type: string
+          format: date-time
+          examples: [ '2026-12-24T10:00:00Z' ]
+        updated_at:
+          type: string
+          format: date-time
+          examples: [ '2026-12-24T10:00:00Z' ]
+
+    CreateCompany:
+      type: object
+      additionalProperties: false
+      required: [ name, employees, registered, type ]
+      properties:
+        name:
+          $ref: '#/components/schemas/Name'
+        description:
+          $ref: '#/components/schemas/Description'
+        employees:
+          $ref: '#/components/schemas/Employees'
+        registered:
+          $ref: '#/components/schemas/Registered'
+        type:
+          $ref: '#/components/schemas/Type'
+
+    PatchCompany:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        name:
+          $ref: '#/components/schemas/Name'
+        description:
+          $ref: '#/components/schemas/Description'
+        employees:
+          $ref: '#/components/schemas/Employees'
+        registered:
+          $ref: '#/components/schemas/Registered'
+        type:
+          $ref: '#/components/schemas/Type'
+
+    Problem:
+      type: object
+      description: The standard error format Problem Details (RFC 9457).
+      required: [ title, status, code ]
+      properties:
+        title:
+          type: string
+        status:
+          type: integer
+        code:
+          type: string
+          description: Stays the same, so programs can rely on it.
+          enum:
+          - invalid_request
+          - validation_failed
+          - unauthorized
+          - company_not_found
+          - name_taken
+          - body_too_large
+          - unsupported_media_type
+          - internal_error
+        detail:
+          type: string
+        errors:
+          type: array
+          description: Every invalid field. Only for `validation_failed`.
+          items:
+            type: object
+            required: [ field, message ]
+            properties:
+              field:
+                type: string
+              message:
+                type: string
+
+  responses:
+    InvalidRequest:
+      description: The request cannot be read, or a field breaks its rule.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            validation_failed:
+              summary: A field is missing or breaks its rule
+              value:
+                title: Invalid request
+                status: 400
+                code: validation_failed
+                errors:
+                - field: name
+                  message: must be at most 15 characters
+            invalid_request:
+              summary: Broken JSON, an unknown field, or an ID that is not a UUID
+              value:
+                title: Invalid request
+                status: 400
+                code: invalid_request
+                detail: 'invalid request: the company ID is not a UUID'
+    Unauthorized:
+      description: The token is missing, invalid or expired.
+      headers:
+        WWW-Authenticate:
+          schema:
+            type: string
+          example: Bearer
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            title: A valid token is required
+            status: 401
+            code: unauthorized
+    CompanyNotFound:
+      description: No company has this ID.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            title: Company not found
+            status: 404
+            code: company_not_found
+    NameTaken:
+      description: Another company has this name.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            title: Name is taken
+            status: 409
+            code: name_taken
+    BodyTooLarge:
+      description: The body is larger than 64 KB.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            title: Body is too large
+            status: 413
+            code: body_too_large
+    UnsupportedMediaType:
+      description: The body was not sent as JSON.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            title: Body must be sent as JSON
+            status: 415
+            code: unsupported_media_type
+    InternalError:
+      description: Something unexpected went wrong. The details are only in the log.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            title: Internal error
+            status: 500
+            code: internal_error
