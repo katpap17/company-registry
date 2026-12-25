@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"time"
 	"uuid"
 
 	"github.com/jackc/pgx/v5"
@@ -15,33 +14,9 @@ import (
 
 const uniqueViolation = "23505"
 
-// InTx runs fn in a transaction, and commits only if fn returns no error.
+// InTx is inTx for the company service.
 func (db *DB) InTx(ctx context.Context, fn func(company.Tx) error) error {
-	// Begin transaction
-	beginCtx, cancel := context.WithTimeout(ctx, db.queryTimeout)
-	defer cancel()
-	pgTx, err := db.pool.Begin(beginCtx)
-	if err != nil {
-		return fmt.Errorf("begin the transaction: %w", err)
-	}
-	// Rollback if failed to commit
-	defer func() {
-		rollbackCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), db.queryTimeout)
-		defer cancel()
-		_ = pgTx.Rollback(rollbackCtx)
-	}()
-
-	// Run the function
-	if err := fn(&tx{pgTx: pgTx, queryTimeout: db.queryTimeout}); err != nil {
-		return err
-	}
-	// Commit
-	commitCtx, cancel := context.WithTimeout(ctx, db.queryTimeout)
-	defer cancel()
-	if err := pgTx.Commit(commitCtx); err != nil {
-		return fmt.Errorf("commit the transaction: %w", err)
-	}
-	return nil
+	return db.inTx(ctx, func(t *tx) error { return fn(t) })
 }
 
 func (db *DB) GetCompany(ctx context.Context, id uuid.UUID) (company.Company, error) {
@@ -66,12 +41,6 @@ func scanCompany(row pgx.Row) (company.Company, error) {
 	c.CreatedAt = c.CreatedAt.UTC()
 	c.UpdatedAt = c.UpdatedAt.UTC()
 	return c, nil
-}
-
-// tx has the queries that run inside a transaction.
-type tx struct {
-	pgTx         pgx.Tx
-	queryTimeout time.Duration
 }
 
 func (t *tx) NameExists(ctx context.Context, name string, exceptID uuid.UUID) (bool, error) {

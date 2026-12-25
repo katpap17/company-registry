@@ -5,11 +5,14 @@ package postgres
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"testing"
+	"uuid"
 
 	"github.com/jackc/pgx/v5"
 
 	"github.com/katpap17/company-registry/internal/company"
+	"github.com/katpap17/company-registry/internal/outbox"
 )
 
 func savedEvents(t *testing.T, db *DB) []company.Event {
@@ -97,5 +100,64 @@ func TestNothingIsSavedWhenTheEventFails(t *testing.T) {
 	}
 	if count := countCompanies(t, db); saved.Name != "Acme" || count != 1 {
 		t.Errorf("got %d companies and name %q, want 1 and Acme", count, saved.Name)
+	}
+}
+
+func TestUnsentMessagesLeavesOutTheSentOnes(t *testing.T) {
+	db := newTestDB(t)
+	var ids []uuid.UUID
+	for _, name := range []string{"A", "B", "C"} {
+		c, err := company.NewService(db).Create(t.Context(), newInput(name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, c.ID)
+	}
+
+	// Each round reads two events, but marks only the first one as sent.
+	for _, want := range [][]uuid.UUID{ids[:2], ids[1:], ids[2:], nil} {
+		var got []uuid.UUID
+		err := db.InOutboxTx(t.Context(), func(tx outbox.Tx) error {
+			messages, err := tx.UnsentMessages(t.Context(), 2)
+			if err != nil || len(messages) == 0 {
+				return err
+			}
+			for _, m := range messages {
+				got = append(got, m.CompanyID)
+			}
+			return tx.MarkSent(t.Context(), []int64{messages[0].ID})
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("unsent events are for companies %v, want %v", got, want)
+		}
+	}
+}
+
+func TestOnlyOneWorkerGetsTheLock(t *testing.T) {
+	db := newTestDB(t)
+	checkLock := func(tx outbox.Tx, want bool) error {
+		locked, err := tx.LockOutbox(t.Context())
+		if locked != want {
+			t.Errorf("got the lock = %t, want %t", locked, want)
+		}
+		return err
+	}
+
+	err := db.InOutboxTx(t.Context(), func(first outbox.Tx) error {
+		if err := checkLock(first, true); err != nil {
+			return err
+		}
+		return db.InOutboxTx(t.Context(), func(second outbox.Tx) error { return checkLock(second, false) })
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The first transaction has ended, so the lock is free again.
+	err = db.InOutboxTx(t.Context(), func(third outbox.Tx) error { return checkLock(third, true) })
+	if err != nil {
+		t.Fatal(err)
 	}
 }

@@ -65,6 +65,7 @@ services:
       target: api
     environment:
       DATABASE_URL: postgres://companies:companies@postgres:5432/companies
+      KAFKA_BROKERS: kafka:9092
       JWT_PUBLIC_KEY_FILE: /keys/public.pem
       JWT_ISSUER: companies-dev
       JWT_AUDIENCE: companies-api

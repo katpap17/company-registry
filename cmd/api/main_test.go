@@ -24,6 +24,15 @@ var unusedDatabase = databaseConfig{
 	QueryTimeout:   time.Second,
 }
 
+// unusedKafka is also enough to start, for the same reason.
+var unusedKafka = kafkaConfig{
+	Brokers:     []string{"127.0.0.1:1"},
+	Topic:       "events",
+	SendTimeout: time.Second,
+}
+
+var testOutbox = outboxConfig{PollInterval: time.Second, BatchSize: 1, WaitMax: time.Second}
+
 // newJWTConfig creates a public key file, because the service needs one to start.
 func newJWTConfig(t *testing.T) jwtConfig {
 	t.Helper()
@@ -61,6 +70,8 @@ func TestRunStartsAnswersAndStops(t *testing.T) {
 			ShutdownTimeout: 5 * time.Second,
 		},
 		Database: unusedDatabase,
+		Kafka:    unusedKafka,
+		Outbox:   testOutbox,
 		JWT:      newJWTConfig(t),
 	}
 	ctx, cancel := context.WithCancel(t.Context())
@@ -106,6 +117,8 @@ func TestRunFailsWhenThePortIsTaken(t *testing.T) {
 	cfg := config{
 		HTTP:     httpConfig{Addr: listener.Addr().String()},
 		Database: unusedDatabase,
+		Kafka:    unusedKafka,
+		Outbox:   testOutbox,
 		JWT:      newJWTConfig(t),
 	}
 	err = run(t.Context(), cfg, slog.New(slog.DiscardHandler))

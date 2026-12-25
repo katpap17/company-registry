@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"strings"
 	"time"
 
 	"go.yaml.in/yaml/v4"
@@ -14,6 +15,8 @@ import (
 type config struct {
 	HTTP     httpConfig     `yaml:"http"`
 	Database databaseConfig `yaml:"database"`
+	Kafka    kafkaConfig    `yaml:"kafka"`
+	Outbox   outboxConfig   `yaml:"outbox"`
 	JWT      jwtConfig      `yaml:"-"` // only from environment variables
 	Log      logConfig      `yaml:"log"`
 }
@@ -60,6 +63,48 @@ func (c databaseConfig) check() []error {
 	}
 	if c.QueryTimeout <= 0 {
 		problems = append(problems, errors.New("database.query_timeout must be more than zero, such as 3s"))
+	}
+	return problems
+}
+
+type kafkaConfig struct {
+	Brokers     []string      `yaml:"-"` // only from KAFKA_BROKERS
+	Topic       string        `yaml:"topic"`
+	SendTimeout time.Duration `yaml:"send_timeout"`
+}
+
+// check returns one error for every setting that is missing or invalid.
+func (c kafkaConfig) check() []error {
+	var problems []error
+	if len(c.Brokers) == 0 {
+		problems = append(problems, errors.New("the environment variable KAFKA_BROKERS is missing"))
+	}
+	if c.Topic == "" {
+		problems = append(problems, errors.New("kafka.topic is missing"))
+	}
+	if c.SendTimeout <= 0 {
+		problems = append(problems, errors.New("kafka.send_timeout must be more than zero, such as 5s"))
+	}
+	return problems
+}
+
+type outboxConfig struct {
+	PollInterval time.Duration `yaml:"poll_interval"`
+	BatchSize    int           `yaml:"batch_size"`
+	WaitMax      time.Duration `yaml:"wait_max"`
+}
+
+// check returns one error for every setting that is missing or invalid.
+func (c outboxConfig) check() []error {
+	var problems []error
+	if c.PollInterval <= 0 {
+		problems = append(problems, errors.New("outbox.poll_interval must be more than zero, such as 1s"))
+	}
+	if c.BatchSize <= 0 {
+		problems = append(problems, errors.New("outbox.batch_size must be more than zero"))
+	}
+	if c.WaitMax <= 0 {
+		problems = append(problems, errors.New("outbox.wait_max must be more than zero, such as 1m"))
 	}
 	return problems
 }
@@ -130,6 +175,9 @@ func loadConfig(path string) (config, error) {
 	}
 
 	cfg.Database.URL = os.Getenv("DATABASE_URL")
+	if brokers := os.Getenv("KAFKA_BROKERS"); brokers != "" {
+		cfg.Kafka.Brokers = strings.Split(brokers, ",")
+	}
 	cfg.JWT.PublicKeyFile = os.Getenv("JWT_PUBLIC_KEY_FILE")
 	cfg.JWT.Issuer = os.Getenv("JWT_ISSUER")
 	cfg.JWT.Audience = os.Getenv("JWT_AUDIENCE")
@@ -139,6 +187,8 @@ func loadConfig(path string) (config, error) {
 
 	problems = append(problems, cfg.HTTP.check()...)
 	problems = append(problems, cfg.Database.check()...)
+	problems = append(problems, cfg.Kafka.check()...)
+	problems = append(problems, cfg.Outbox.check()...)
 	problems = append(problems, cfg.JWT.check()...)
 	if _, err := cfg.Log.slogLevel(); err != nil {
 		problems = append(problems, err)

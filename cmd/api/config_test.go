@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -18,11 +19,19 @@ http:
 database:
   max_connections: 10
   query_timeout: 3s
+kafka:
+  topic: events
+  send_timeout: 5s
+outbox:
+  poll_interval: 1s
+  batch_size: 100
+  wait_max: 1m
 `
 
 func setRequiredEnv(t *testing.T) {
 	t.Helper()
 	t.Setenv("DATABASE_URL", "postgres://localhost/companies")
+	t.Setenv("KAFKA_BROKERS", "one:9092,two:9092")
 	t.Setenv("JWT_PUBLIC_KEY_FILE", "public.pem")
 	t.Setenv("JWT_ISSUER", "issuer")
 	t.Setenv("JWT_AUDIENCE", "audience")
@@ -86,6 +95,8 @@ func TestLoadConfig(t *testing.T) {
 			wantErrs: []string{
 				"http.addr", "http.read_timeout", "http.write_timeout", "http.shutdown_timeout",
 				"database.max_connections", "database.query_timeout",
+				"kafka.topic", "kafka.send_timeout",
+				"outbox.poll_interval", "outbox.batch_size", "outbox.wait_max",
 			},
 		},
 		{
@@ -155,16 +166,22 @@ func TestLoadConfigReadsAllSettings(t *testing.T) {
 			MaxConnections: 10,
 			QueryTimeout:   3 * time.Second,
 		},
-		JWT: jwtConfig{PublicKeyFile: "public.pem", Issuer: "issuer", Audience: "audience"},
-		Log: logConfig{Level: "info"},
+		Kafka: kafkaConfig{
+			Brokers:     []string{"one:9092", "two:9092"},
+			Topic:       "events",
+			SendTimeout: 5 * time.Second,
+		},
+		Outbox: outboxConfig{PollInterval: time.Second, BatchSize: 100, WaitMax: time.Minute},
+		JWT:    jwtConfig{PublicKeyFile: "public.pem", Issuer: "issuer", Audience: "audience"},
+		Log:    logConfig{Level: "info"},
 	}
-	if cfg != want {
+	if !reflect.DeepEqual(cfg, want) {
 		t.Errorf("settings = %+v, want %+v", cfg, want)
 	}
 }
 
 func TestLoadConfigListsMissingEnvironmentVariables(t *testing.T) {
-	required := []string{"DATABASE_URL", "JWT_PUBLIC_KEY_FILE", "JWT_ISSUER", "JWT_AUDIENCE"}
+	required := []string{"DATABASE_URL", "KAFKA_BROKERS", "JWT_PUBLIC_KEY_FILE", "JWT_ISSUER", "JWT_AUDIENCE"}
 	for _, name := range required {
 		t.Setenv(name, "")
 	}

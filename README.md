@@ -23,7 +23,13 @@ Settings are in `config.yaml`. An environment variable wins over the file.
 | `http.shutdown_timeout` | | How long to wait for open requests when stopping, such as `15s` |
 | `database.max_connections` | | Most database connections open at once, such as `10` |
 | `database.query_timeout` | | Longest time for one query, such as `3s` |
+| `kafka.topic` | | Where the events go, such as `companies.events.v1` |
+| `kafka.send_timeout` | | Longest time to send one event, such as `5s` |
+| `outbox.poll_interval` | | How often to look for new events, such as `1s` |
+| `outbox.batch_size` | | Most events sent in one round, such as `100` |
+| `outbox.wait_max` | | Longest wait before trying again when sending fails, such as `1m` |
 | | `DATABASE_URL` (required) | Database address, such as `postgres://user:pass@db:5432/companies` |
+| | `KAFKA_BROKERS` (required) | Kafka addresses, separated by commas, such as `kafka:9092` |
 | | `JWT_PUBLIC_KEY_FILE` (required) | File with the public key that checks tokens, such as `/keys/public.pem` |
 | | `JWT_ISSUER` (required) | Who must have issued the tokens, such as `companies-dev` |
 | | `JWT_AUDIENCE` (required) | Who the tokens must be for, such as `companies-api` |

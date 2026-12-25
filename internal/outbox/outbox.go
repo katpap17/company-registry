@@ -1,10 +1,112 @@
 // Package outbox sends the saved events.
 package outbox
 
-import "uuid"
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"time"
+	"uuid"
+)
 
 // Message is an event that is ready to be sent.
 type Message struct {
+	ID        int64
+	EventID   uuid.UUID
 	CompanyID uuid.UUID
 	Payload   []byte
+}
+
+// Publisher sends one event, and returns once it has arrived.
+type Publisher interface {
+	Publish(ctx context.Context, m Message) error
+}
+
+// Store has the saved events. InOutboxTx runs the function in one transaction.
+type Store interface {
+	InOutboxTx(ctx context.Context, fn func(Tx) error) error
+}
+
+// Tx is what can be done inside a transaction.
+type Tx interface {
+	// LockOutbox returns false if another worker has the lock. The lock is
+	// released when the transaction ends.
+	LockOutbox(ctx context.Context) (bool, error)
+	// UnsentMessages returns the oldest first.
+	UnsentMessages(ctx context.Context, limit int) ([]Message, error)
+	MarkSent(ctx context.Context, ids []int64) error
+}
+
+// Config holds what the worker needs.
+type Config struct {
+	PollInterval    time.Duration
+	BatchSize       int
+	WaitMax         time.Duration
+	ShutdownTimeout time.Duration
+	Logger          *slog.Logger
+	Store           Store
+	Publisher       Publisher
+}
+
+// Worker sends the saved events in the background.
+type Worker struct {
+	cfg Config
+}
+
+func NewWorker(cfg Config) *Worker {
+	return &Worker{cfg: cfg}
+}
+
+// Run sends events until ctx is cancelled. It then finishes the current batch.
+func (w *Worker) Run(ctx context.Context) {
+	wait := w.cfg.PollInterval
+	for ctx.Err() == nil {
+
+		sent, err := w.sendBatch(context.Background())
+
+		if err != nil {
+			wait = min(wait*2, w.cfg.WaitMax)
+			w.cfg.Logger.Error("sending events failed", "error", err, "retry_in", wait.String())
+		} else {
+			wait = w.cfg.PollInterval
+			if sent == w.cfg.BatchSize {
+				continue // there are probably more events
+			}
+		}
+
+		select {
+		case <-ctx.Done():
+		case <-time.After(wait):
+		}
+	}
+}
+
+// sendBatch sends the oldest events one at a time and stops at the first
+// failure, so the events of a company never arrive in the wrong order. It
+// returns how many were sent.
+func (w *Worker) sendBatch(ctx context.Context) (int, error) {
+
+	sendCtx, cancel := context.WithTimeout(ctx, w.cfg.ShutdownTimeout)
+	defer cancel()
+
+	var sent []int64
+	var sendErr error
+	err := w.cfg.Store.InOutboxTx(ctx, func(tx Tx) error {
+		locked, err := tx.LockOutbox(ctx)
+		if err != nil || !locked {
+			return err
+		}
+		messages, err := tx.UnsentMessages(ctx, w.cfg.BatchSize)
+		if err != nil {
+			return err
+		}
+		for _, m := range messages {
+			if sendErr = w.cfg.Publisher.Publish(sendCtx, m); sendErr != nil {
+				break
+			}
+			sent = append(sent, m.ID)
+		}
+		return tx.MarkSent(ctx, sent)
+	})
+	return len(sent), errors.Join(sendErr, err)
 }

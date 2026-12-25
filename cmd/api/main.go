@@ -8,11 +8,14 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
+	"sync"
 	"syscall"
 
 	"github.com/katpap17/company-registry/internal/auth"
 	"github.com/katpap17/company-registry/internal/company"
 	"github.com/katpap17/company-registry/internal/httpapi"
+	"github.com/katpap17/company-registry/internal/kafka"
+	"github.com/katpap17/company-registry/internal/outbox"
 	"github.com/katpap17/company-registry/internal/postgres"
 )
 
@@ -39,9 +42,11 @@ func main() {
 		logger.Error("companies service failed", "error", err)
 		os.Exit(1)
 	}
+	logger.Info("companies service stopped")
 }
 
-// run serves requests until ctx is cancelled, then finishes the open ones.
+// run serves requests and sends events until ctx is cancelled, then finishes
+// the work in progress.
 func run(ctx context.Context, cfg config, logger *slog.Logger) error {
 	publicKey, err := os.ReadFile(cfg.JWT.PublicKeyFile)
 	if err != nil {
@@ -62,6 +67,26 @@ func run(ctx context.Context, cfg config, logger *slog.Logger) error {
 	}
 	defer db.Close()
 
+	publisher, err := kafka.NewPublisher(kafka.Config{
+		Brokers:     cfg.Kafka.Brokers,
+		Topic:       cfg.Kafka.Topic,
+		SendTimeout: cfg.Kafka.SendTimeout,
+	})
+	if err != nil {
+		return err
+	}
+	defer publisher.Close()
+
+	worker := outbox.NewWorker(outbox.Config{
+		PollInterval:    cfg.Outbox.PollInterval,
+		BatchSize:       cfg.Outbox.BatchSize,
+		WaitMax:         cfg.Outbox.WaitMax,
+		ShutdownTimeout: cfg.HTTP.ShutdownTimeout,
+		Logger:          logger,
+		Store:           db,
+		Publisher:       publisher,
+	})
+
 	server := httpapi.NewServer(httpapi.Config{
 		Addr:         cfg.HTTP.Addr,
 		ReadTimeout:  cfg.HTTP.ReadTimeout,
@@ -74,6 +99,15 @@ func run(ctx context.Context, cfg config, logger *slog.Logger) error {
 
 	logger.Info("companies service starting", "addr", server.Addr)
 
+	// Start the worker. When run returns, stop it and wait for it, before the
+	// connections above are closed.
+	ctx, stopWorker := context.WithCancel(ctx)
+	var background sync.WaitGroup
+	background.Go(func() { worker.Run(ctx) })
+	defer background.Wait()
+	defer stopWorker()
+
+	// Start the server
 	serveErr := make(chan error, 1)
 	go func() { serveErr <- server.ListenAndServe() }()
 
@@ -89,6 +123,5 @@ func run(ctx context.Context, cfg config, logger *slog.Logger) error {
 		// Some requests took too long. Close cuts them off.
 		return fmt.Errorf("stop the HTTP server: %w", errors.Join(err, server.Close()))
 	}
-	logger.Info("companies service stopped")
 	return nil
 }

@@ -6,5 +6,12 @@ http:
 database:
   max_connections: 10
   query_timeout: 3s
+kafka:
+  topic: companies.events.v1
+  send_timeout: 5s
+outbox:
+  poll_interval: 1s
+  batch_size: 100
+  wait_max: 1m
 log:
   level: info

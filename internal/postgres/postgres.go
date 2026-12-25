@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -52,4 +53,39 @@ func (db *DB) Ping(ctx context.Context) error {
 // Close closes all connections, after the running queries have finished.
 func (db *DB) Close() {
 	db.pool.Close()
+}
+
+// tx has the queries that run inside a transaction.
+type tx struct {
+	pgTx         pgx.Tx
+	queryTimeout time.Duration
+}
+
+// inTx runs fn in a transaction, and commits only if fn returns no error.
+func (db *DB) inTx(ctx context.Context, fn func(*tx) error) error {
+	// Begin transaction
+	beginCtx, cancel := context.WithTimeout(ctx, db.queryTimeout)
+	defer cancel()
+	pgTx, err := db.pool.Begin(beginCtx)
+	if err != nil {
+		return fmt.Errorf("begin the transaction: %w", err)
+	}
+	// Rollback if failed to commit
+	defer func() {
+		rollbackCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), db.queryTimeout)
+		defer cancel()
+		_ = pgTx.Rollback(rollbackCtx)
+	}()
+
+	// Run the function
+	if err := fn(&tx{pgTx: pgTx, queryTimeout: db.queryTimeout}); err != nil {
+		return err
+	}
+	// Commit
+	commitCtx, cancel := context.WithTimeout(ctx, db.queryTimeout)
+	defer cancel()
+	if err := pgTx.Commit(commitCtx); err != nil {
+		return fmt.Errorf("commit the transaction: %w", err)
+	}
+	return nil
 }
