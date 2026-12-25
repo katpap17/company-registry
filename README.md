@@ -37,6 +37,7 @@ Settings are in `config.yaml`. An environment variable wins over the file.
 | `make up` | Builds and starts everything |
 | `make down` | Stops everything and keeps the data |
 | `make token` | Prints a token for local use, valid for one hour |
+| `make events` | Shows events as they arrive in Kafka. Stops with Ctrl+C |
 | `make fmt` | Formats the code |
 | `make lint` | Checks the formatting and runs `go vet` |
 | `make test` | Runs the unit tests |

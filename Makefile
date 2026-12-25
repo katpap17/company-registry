@@ -1,6 +1,6 @@
 TEST_COMPOSE = docker compose -p companies-test -f docker-compose.test.yml
 
-.PHONY: dev-keys up down token fmt lint test test-integration test-clean
+.PHONY: dev-keys up down token events fmt lint test test-integration test-clean
 
 # Keeps existing keys, so tokens made with them stay valid.
 dev-keys:
@@ -19,6 +19,10 @@ down:
 
 token:
 	@go run ./cmd/token -key keys/private.pem -issuer companies-dev -audience companies-api -user local-user
+
+events:
+	docker compose exec kafka /opt/kafka/bin/kafka-console-consumer.sh \
+		--bootstrap-server localhost:9092 --topic companies.events.v1
 
 fmt:
 	gofmt -w .
