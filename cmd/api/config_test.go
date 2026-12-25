@@ -186,6 +186,35 @@ func TestLoadConfigReadsAllSettings(t *testing.T) {
 	}
 }
 
+func TestEnvironmentVariablesWinOverTheFile(t *testing.T) {
+	setRequiredEnv(t)
+	t.Setenv("DATABASE_MAX_CONNECTIONS", "25")
+	t.Setenv("KAFKA_TOPIC", "other-topic")
+	t.Setenv("OUTBOX_KEEP_SENT_FOR", "1m")
+	cfg, err := loadConfig("../../config.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Database.MaxConnections != 25 || cfg.Kafka.Topic != "other-topic" || cfg.Outbox.KeepSentFor != time.Minute {
+		t.Errorf("settings = %+v, want the values from the environment", cfg)
+	}
+}
+
+func TestInvalidEnvironmentVariablesAreListed(t *testing.T) {
+	setRequiredEnv(t)
+	t.Setenv("DATABASE_MAX_CONNECTIONS", "many")
+	t.Setenv("OUTBOX_KEEP_SENT_FOR", "7 days")
+	_, err := loadConfig("../../config.yaml")
+	if err == nil {
+		t.Fatal("expected an error")
+	}
+	for _, want := range []string{`"many"`, `"7 days"`} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("error %q does not mention %s", err, want)
+		}
+	}
+}
+
 func TestLoadConfigListsMissingEnvironmentVariables(t *testing.T) {
 	required := []string{"DATABASE_URL", "KAFKA_BROKERS", "JWT_PUBLIC_KEY_FILE", "JWT_ISSUER", "JWT_AUDIENCE"}
 	for _, name := range required {

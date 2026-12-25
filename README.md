@@ -13,7 +13,7 @@ A Go microservice for managing companies.
 
 ## Configuration
 
-Settings are in `config.yaml`. An environment variable wins over the file.
+Settings are in `config.yaml`. Secrets and values that differ between environments come from environment variables. If a setting has both, the environment variable wins.
 
 | Setting | Environment variable | Values |
 | --- | --- | --- |
@@ -21,14 +21,14 @@ Settings are in `config.yaml`. An environment variable wins over the file.
 | `http.read_timeout` | | Longest time to read a request, such as `5s` |
 | `http.write_timeout` | | Longest time to answer a request, such as `10s` |
 | `http.shutdown_timeout` | | How long to wait for open requests when stopping, such as `15s` |
-| `database.max_connections` | | Most database connections open at once, such as `10` |
+| `database.max_connections` | `DATABASE_MAX_CONNECTIONS` | Most database connections open at once, such as `10` |
 | `database.query_timeout` | | Longest time for one query, such as `3s` |
-| `kafka.topic` | | Where the events go, such as `companies.events.v1` |
+| `kafka.topic` | `KAFKA_TOPIC` | Where the events go, such as `companies.events.v1` |
 | `kafka.send_timeout` | | Longest time to send one event, such as `5s` |
 | `outbox.poll_interval` | | How often to look for new events, such as `1s` |
 | `outbox.batch_size` | | Most events sent in one round, such as `100` |
 | `outbox.wait_max` | | Longest wait before trying again when sending fails, such as `1m` |
-| `outbox.keep_sent_for` | | How long to keep events after they were sent, such as `168h` for 7 days |
+| `outbox.keep_sent_for` | `OUTBOX_KEEP_SENT_FOR` | How long to keep events after they were sent, such as `168h` for 7 days |
 | | `DATABASE_URL` (required) | Database address, such as `postgres://user:pass@db:5432/companies` |
 | | `KAFKA_BROKERS` (required) | Kafka addresses, separated by commas, such as `kafka:9092` |
 | | `JWT_PUBLIC_KEY_FILE` (required) | File with the public key that checks tokens, such as `/keys/public.pem` |

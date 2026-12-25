@@ -69,6 +69,10 @@ services:
       JWT_PUBLIC_KEY_FILE: /keys/public.pem
       JWT_ISSUER: companies-dev
       JWT_AUDIENCE: companies-api
+      # Optional. Passed on only if they are set in the shell or in .env.
+      DATABASE_MAX_CONNECTIONS:
+      OUTBOX_KEEP_SENT_FOR:
+      LOG_LEVEL:
     ports:
       - "127.0.0.1:8080:8080"
     volumes:

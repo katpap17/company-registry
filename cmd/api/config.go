@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 
@@ -185,6 +186,27 @@ func loadConfig(path string) (config, error) {
 	cfg.JWT.PublicKeyFile = os.Getenv("JWT_PUBLIC_KEY_FILE")
 	cfg.JWT.Issuer = os.Getenv("JWT_ISSUER")
 	cfg.JWT.Audience = os.Getenv("JWT_AUDIENCE")
+
+	// These can also be set in the file.
+	if value := os.Getenv("DATABASE_MAX_CONNECTIONS"); value != "" {
+		connections, err := strconv.ParseInt(value, 10, 32)
+		if err != nil {
+			problems = append(problems, fmt.Errorf("DATABASE_MAX_CONNECTIONS must be a number, such as 10, but is %q", value))
+		} else {
+			cfg.Database.MaxConnections = int32(connections)
+		}
+	}
+	if topic := os.Getenv("KAFKA_TOPIC"); topic != "" {
+		cfg.Kafka.Topic = topic
+	}
+	if value := os.Getenv("OUTBOX_KEEP_SENT_FOR"); value != "" {
+		keep, err := time.ParseDuration(value)
+		if err != nil {
+			problems = append(problems, fmt.Errorf("OUTBOX_KEEP_SENT_FOR must be a time, such as 168h, but is %q", value))
+		} else {
+			cfg.Outbox.KeepSentFor = keep
+		}
+	}
 	if level := os.Getenv("LOG_LEVEL"); level != "" {
 		cfg.Log.Level = level
 	}

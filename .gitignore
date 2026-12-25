@@ -5,3 +5,6 @@
 
 # Local keys
 /keys/
+
+# Local settings for Docker Compose
+/.env
