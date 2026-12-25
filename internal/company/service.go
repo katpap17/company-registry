@@ -27,9 +27,11 @@ type Tx interface {
 	UpdateCompany(ctx context.Context, c Company) error
 	// DeleteCompany returns ErrNotFound if there is no such company.
 	DeleteCompany(ctx context.Context, id uuid.UUID) error
+	InsertEvent(ctx context.Context, e Event) error
 }
 
-// Service has the operations on companies.
+// Service has the operations on companies. Every change also saves an event, in
+// the same transaction.
 type Service struct {
 	store Store
 }
@@ -53,7 +55,10 @@ func (s *Service) Create(ctx context.Context, in CreateInput) (Company, error) {
 		if exists {
 			return ErrNameTaken
 		}
-		return tx.InsertCompany(ctx, c)
+		if err := tx.InsertCompany(ctx, c); err != nil {
+			return err
+		}
+		return tx.InsertEvent(ctx, newEvent(CompanyCreated, c.ID, c.CreatedAt, &c))
 	})
 	if err != nil {
 		return Company{}, err
@@ -95,7 +100,10 @@ func (s *Service) Patch(ctx context.Context, id uuid.UUID, in PatchInput) (Compa
 				return ErrNameTaken
 			}
 		}
-		return tx.UpdateCompany(ctx, updated)
+		if err := tx.UpdateCompany(ctx, updated); err != nil {
+			return err
+		}
+		return tx.InsertEvent(ctx, newEvent(CompanyUpdated, id, updated.UpdatedAt, &updated))
 	})
 	if err != nil {
 		return Company{}, err
@@ -106,6 +114,9 @@ func (s *Service) Patch(ctx context.Context, id uuid.UUID, in PatchInput) (Compa
 // Delete removes the company with this ID.
 func (s *Service) Delete(ctx context.Context, id uuid.UUID) error {
 	return s.store.InTx(ctx, func(tx Tx) error {
-		return tx.DeleteCompany(ctx, id)
+		if err := tx.DeleteCompany(ctx, id); err != nil {
+			return err
+		}
+		return tx.InsertEvent(ctx, newEvent(CompanyDeleted, id, time.Now(), nil))
 	})
 }

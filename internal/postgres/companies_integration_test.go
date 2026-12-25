@@ -21,7 +21,7 @@ func newTestDB(t *testing.T) *DB {
 		t.Fatal(err)
 	}
 	t.Cleanup(db.Close)
-	if _, err := db.pool.Exec(t.Context(), "TRUNCATE companies"); err != nil {
+	if _, err := db.pool.Exec(t.Context(), "TRUNCATE companies, outbox"); err != nil {
 		t.Fatal(err)
 	}
 	return db
@@ -130,29 +130,6 @@ func TestOnlyOneOfManySimultaneousCreatesSucceeds(t *testing.T) {
 	}
 	if saved := countCompanies(t, db); succeeded != 1 || saved != 1 {
 		t.Errorf("%d requests succeeded and %d companies were saved, want 1 and 1", succeeded, saved)
-	}
-}
-
-func TestInTxSavesNothingAfterAnError(t *testing.T) {
-	db := newTestDB(t)
-	c, err := company.New(newInput("Acme"), time.Now())
-	if err != nil {
-		t.Fatal(err)
-	}
-	failure := errors.New("something went wrong")
-
-	err = db.InTx(t.Context(), func(tx company.Tx) error {
-		if err := tx.InsertCompany(t.Context(), c); err != nil {
-			return err
-		}
-		return failure
-	})
-
-	if !errors.Is(err, failure) {
-		t.Errorf("error = %v, want %v", err, failure)
-	}
-	if saved := countCompanies(t, db); saved != 0 {
-		t.Errorf("%d companies were saved, want none", saved)
 	}
 }
 

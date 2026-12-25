@@ -75,6 +75,10 @@ func (s *fakeStore) DeleteCompany(_ context.Context, id uuid.UUID) error {
 	return company.ErrNotFound
 }
 
+func (s *fakeStore) InsertEvent(context.Context, company.Event) error {
+	return nil
+}
+
 const validBody = `{"name": "Acme", "employees": 25, "registered": true, "type": "NonProfit"}`
 
 func postCompany(t *testing.T, store *fakeStore, contentType, body string) *httptest.ResponseRecorder {
