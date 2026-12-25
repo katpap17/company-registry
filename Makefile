@@ -1,6 +1,6 @@
 TEST_COMPOSE = docker compose -p companies-test -f docker-compose.test.yml
 
-.PHONY: dev-keys up down token events fmt lint test test-integration test-clean
+.PHONY: dev-keys up down token events fmt lint vuln test test-integration test-clean
 
 # Keeps existing keys, so tokens made with them stay valid.
 dev-keys:
@@ -30,6 +30,10 @@ fmt:
 lint:
 	@files=$$(gofmt -l .); if [ -n "$$files" ]; then echo "Run make fmt. Not formatted:"; echo "$$files"; exit 1; fi
 	go vet ./...
+
+# Includes the tests, because they use goose, which also runs the migrations.
+vuln:
+	go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 -test -tags=integration ./...
 
 test:
 	go test ./...

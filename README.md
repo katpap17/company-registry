@@ -51,6 +51,7 @@ The API is described in [api/openapi.yaml](api/openapi.yaml)
 | `make events` | Shows events as they arrive in Kafka. Stops with Ctrl+C |
 | `make fmt` | Formats the code |
 | `make lint` | Checks the formatting and runs `go vet` |
+| `make vuln` | Looks for known security problems in Go and the libraries. |
 | `make test` | Runs the unit tests |
 | `make test-integration` | Runs all tests, including the integration tests, which need Docker |
 | `make test-clean` | Removes test containers left behind by a stopped run |
