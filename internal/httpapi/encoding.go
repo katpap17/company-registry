@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"mime"
 	"net/http"
@@ -33,7 +34,9 @@ func readJSON(w http.ResponseWriter, r *http.Request, target any) error {
 	if err := decoder.Decode(target); err != nil {
 		return fmt.Errorf("%w: %w", errInvalidRequest, err)
 	}
-	if decoder.More() {
+	// Token returns io.EOF only if nothing is left. More would miss an extra }
+	// or ].
+	if _, err := decoder.Token(); err != io.EOF {
 		return fmt.Errorf("%w: the body must contain only one JSON object", errInvalidRequest)
 	}
 	return nil

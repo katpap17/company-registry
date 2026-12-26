@@ -144,6 +144,8 @@ func TestCreateCompanyErrors(t *testing.T) {
 	}{
 		{"broken JSON", jsonType, `{"name":`, 400, "invalid_request", ""},
 		{"two objects", jsonType, validBody + validBody, 400, "invalid_request", "only one"},
+		{"extra bracket", jsonType, validBody + "}", 400, "invalid_request", "only one"},
+		{"text after the object", jsonType, validBody + "]garbage", 400, "invalid_request", "only one"},
 		{"unknown field", jsonType, `{"id": "1"}`, 400, "invalid_request", "id"},
 		{"text as a number", jsonType, strings.Replace(validBody, "25", `"many"`, 1), 400, "invalid_request", "employees"},
 		{"number is too large", jsonType, strings.Replace(validBody, "25", "2147483648", 1), 400, "invalid_request", "employees"},
