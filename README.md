@@ -68,7 +68,7 @@ Settings are in `config.yaml`. Secrets and values that differ between environmen
 | `http.read_timeout` | | Longest time to read a request, such as `5s` |
 | `http.write_timeout` | | Longest time to answer a request, such as `10s` |
 | `http.shutdown_timeout` | | How long to wait for open requests when stopping, such as `15s` |
-| `database.max_connections` | `DATABASE_MAX_CONNECTIONS` | Most database connections open at once, such as `10` |
+| `database.max_connections` | `DATABASE_MAX_CONNECTIONS` | Most database connections open at once, at least 2, such as `10` |
 | `database.query_timeout` | | Longest time for one query, such as `3s` |
 | `kafka.topic` | `KAFKA_TOPIC` | Where the events go, such as `companies.events.v1` |
 | `kafka.send_timeout` | | Longest time to send one event, such as `5s` |

@@ -171,6 +171,33 @@ func TestCreateCompanyErrors(t *testing.T) {
 	}
 }
 
+func TestWrongTypeHasAClearMessage(t *testing.T) {
+	saved := company.Company{ID: uuid.New(), Name: "Acme"}
+	tests := []struct {
+		method     string
+		path       string
+		body       string
+		wantDetail string
+	}{
+		{http.MethodPost, "/v1/companies", `{"employees": "many"}`, "invalid request: employees has the wrong type"},
+		{http.MethodPost, "/v1/companies", `[]`, "invalid request: a value has the wrong type"},
+		{http.MethodPatch, "/v1/companies/" + saved.ID.String(), `{"employees": "many"}`, "invalid request: a value has the wrong type"},
+	}
+	for _, tt := range tests {
+		store := &fakeStore{companies: []company.Company{saved}}
+		response := send(t, store, tt.method, tt.path, "application/json", tt.body)
+
+		checkProblem(t, response, 400, "invalid_request")
+		var got problem
+		if err := json.Unmarshal(response.Body.Bytes(), &got); err != nil {
+			t.Fatal(err)
+		}
+		if got.Detail != tt.wantDetail {
+			t.Errorf("%s %s: detail = %q, want %q", tt.method, tt.body, got.Detail, tt.wantDetail)
+		}
+	}
+}
+
 func TestUnexpectedErrorShowsNoDetails(t *testing.T) {
 	response := postCompany(t, &fakeStore{err: errors.New("panic panic")}, "application/json", validBody)
 

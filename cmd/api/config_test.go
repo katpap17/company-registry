@@ -200,6 +200,18 @@ func TestEnvironmentVariablesWinOverTheFile(t *testing.T) {
 	}
 }
 
+func TestAtLeastTwoDatabaseConnections(t *testing.T) {
+	setRequiredEnv(t)
+	t.Setenv("DATABASE_MAX_CONNECTIONS", "1")
+	if _, err := loadConfig("../../config.yaml"); err == nil || !strings.Contains(err.Error(), "database.max_connections") {
+		t.Errorf("error with 1 connection = %v, want one about database.max_connections", err)
+	}
+	t.Setenv("DATABASE_MAX_CONNECTIONS", "2")
+	if _, err := loadConfig("../../config.yaml"); err != nil {
+		t.Errorf("error with 2 connections = %v, want none", err)
+	}
+}
+
 func TestInvalidEnvironmentVariablesAreListed(t *testing.T) {
 	setRequiredEnv(t)
 	t.Setenv("DATABASE_MAX_CONNECTIONS", "many")

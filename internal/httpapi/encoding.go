@@ -32,6 +32,15 @@ func readJSON(w http.ResponseWriter, r *http.Request, target any) error {
 	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBodySize))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(target); err != nil {
+		// The text of this error has names from the Go code, so replace it. In a
+		// patch, the field is not known.
+		var wrongType *json.UnmarshalTypeError
+		if errors.As(err, &wrongType) {
+			if wrongType.Field == "" {
+				return fmt.Errorf("%w: a value has the wrong type", errInvalidRequest)
+			}
+			return fmt.Errorf("%w: %s has the wrong type", errInvalidRequest, wrongType.Field)
+		}
 		return fmt.Errorf("%w: %w", errInvalidRequest, err)
 	}
 	// Token returns io.EOF only if nothing is left. More would miss an extra }

@@ -59,8 +59,10 @@ func (c databaseConfig) check() []error {
 	if c.URL == "" {
 		problems = append(problems, errors.New("the environment variable DATABASE_URL is missing"))
 	}
-	if c.MaxConnections <= 0 {
-		problems = append(problems, errors.New("database.max_connections must be more than zero"))
+	// The worker keeps one connection while it sends events, so requests need
+	// at least one more.
+	if c.MaxConnections < 2 {
+		problems = append(problems, errors.New("database.max_connections must be at least 2"))
 	}
 	if c.QueryTimeout <= 0 {
 		problems = append(problems, errors.New("database.query_timeout must be more than zero, such as 3s"))
