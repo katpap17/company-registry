@@ -1,7 +1,7 @@
 -- +goose Up
 CREATE TABLE companies (
   id          uuid PRIMARY KEY,
-  name        varchar(15) NOT NULL UNIQUE,
+  name        varchar(200) NOT NULL UNIQUE,
   description varchar(3000),
   employees   integer NOT NULL,
   registered  boolean NOT NULL,

@@ -16,6 +16,11 @@ import (
 // The number itself means nothing, but every copy of the app must use the same.
 const outboxLock = 1
 
+// InOutboxTx is inTx for the worker.
+func (db *DB) InOutboxTx(ctx context.Context, fn func(outbox.Tx) error) error {
+	return db.inTx(ctx, func(t *tx) error { return fn(t) })
+}
+
 func (t *tx) InsertEvent(ctx context.Context, e company.Event) error {
 	ctx, cancel := context.WithTimeout(ctx, t.queryTimeout)
 	defer cancel()
@@ -32,11 +37,6 @@ func (t *tx) InsertEvent(ctx context.Context, e company.Event) error {
 		return fmt.Errorf("insert the event: %w", err)
 	}
 	return nil
-}
-
-// InOutboxTx is inTx for the worker.
-func (db *DB) InOutboxTx(ctx context.Context, fn func(outbox.Tx) error) error {
-	return db.inTx(ctx, func(t *tx) error { return fn(t) })
 }
 
 func (db *DB) DeleteSent(ctx context.Context, before time.Time) (int64, error) {

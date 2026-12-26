@@ -32,9 +32,6 @@ func NewPublisher(cfg Config) (*Publisher, error) {
 		kgo.DefaultProduceTopic(cfg.Topic),
 		// Send every event immediately, without waiting for more.
 		kgo.ProducerLinger(0),
-		// While a partition has no leader, ask Kafka again after 1 second instead
-		// of 5. The client may notice the time limit of a send only then.
-		kgo.MetadataMinAge(time.Second),
 		// Without this, a send that Kafka never answers ignores its time limit.
 		// In return, an event that is sent again can arrive twice.
 		kgo.AllowIdempotentProduceCancellation(),

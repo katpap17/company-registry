@@ -12,7 +12,7 @@ import (
 )
 
 const (
-	maxNameLength        = 15
+	maxNameLength        = 200
 	maxDescriptionLength = 3000
 )
 
@@ -37,8 +37,7 @@ type Company struct {
 	UpdatedAt   time.Time `json:"updated_at"`
 }
 
-// CreateInput is what a client sends to create a company. Pointers show
-// whether a field was sent.
+// CreateInput is what a client sends to create a company.
 type CreateInput struct {
 	Name        *string `json:"name"`
 	Description *string `json:"description"`

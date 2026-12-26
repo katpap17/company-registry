@@ -165,7 +165,7 @@ components:
     Name:
       type: string
       minLength: 1
-      maxLength: 15
+      maxLength: 200
       description: |
         Unique, ignoring capital letters. Spaces at the start and end are
         removed before the length is checked.
@@ -296,7 +296,7 @@ components:
                 code: validation_failed
                 errors:
                 - field: name
-                  message: must be at most 15 characters
+                  message: must be at most 200 characters
             invalid_request:
               summary: Broken JSON, an unknown field, or an ID that is not a UUID
               value:

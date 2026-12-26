@@ -50,7 +50,7 @@ func TestNewTrimsTheName(t *testing.T) {
 		{" Acme ", "Acme"},
 		{"\tAcme\n", "Acme"},
 		{" Acme Foods ", "Acme Foods"},
-		{"  " + strings.Repeat("a", 15) + "  ", strings.Repeat("a", 15)},
+		{"  " + strings.Repeat("a", 200) + "  ", strings.Repeat("a", 200)},
 	}
 	for _, tt := range tests {
 		in := validInput()
@@ -75,10 +75,10 @@ func TestNewRules(t *testing.T) {
 		{"name is missing", func(in *CreateInput) { in.Name = nil }, []string{"name"}},
 		{"name is empty", func(in *CreateInput) { in.Name = new("") }, []string{"name"}},
 		{"name is only spaces", func(in *CreateInput) { in.Name = new("   ") }, []string{"name"}},
-		{"name has 15 letters", func(in *CreateInput) { in.Name = new(strings.Repeat("a", 15)) }, nil},
-		{"name has 16 letters", func(in *CreateInput) { in.Name = new(strings.Repeat("a", 16)) }, []string{"name"}},
-		{"name has 15 Greek letters", func(in *CreateInput) { in.Name = new(strings.Repeat("Ω", 15)) }, nil},
-		{"name has 16 Greek letters", func(in *CreateInput) { in.Name = new(strings.Repeat("Ω", 16)) }, []string{"name"}},
+		{"name has 200 letters", func(in *CreateInput) { in.Name = new(strings.Repeat("a", 200)) }, nil},
+		{"name has 201 letters", func(in *CreateInput) { in.Name = new(strings.Repeat("a", 201)) }, []string{"name"}},
+		{"name has 200 Greek letters", func(in *CreateInput) { in.Name = new(strings.Repeat("Ω", 200)) }, nil},
+		{"name has 201 Greek letters", func(in *CreateInput) { in.Name = new(strings.Repeat("Ω", 201)) }, []string{"name"}},
 		{"name has a zero character", func(in *CreateInput) { in.Name = new("a\x00b") }, []string{"name"}},
 
 		{"description is empty", func(in *CreateInput) { in.Description = new("") }, nil},

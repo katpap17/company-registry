@@ -48,15 +48,8 @@ func main() {
 // run serves requests and sends events until ctx is cancelled, then finishes
 // the work in progress.
 func run(ctx context.Context, cfg config, logger *slog.Logger) error {
-	publicKey, err := os.ReadFile(cfg.JWT.PublicKeyFile)
-	if err != nil {
-		return fmt.Errorf("read the public key: %w", err)
-	}
-	verifier, err := auth.NewVerifier(publicKey, cfg.JWT.Issuer, cfg.JWT.Audience)
-	if err != nil {
-		return err
-	}
 
+	// Set up the database
 	db, err := postgres.New(ctx, postgres.Config{
 		URL:            cfg.Database.URL,
 		MaxConnections: cfg.Database.MaxConnections,
@@ -67,6 +60,7 @@ func run(ctx context.Context, cfg config, logger *slog.Logger) error {
 	}
 	defer db.Close()
 
+	// Set up the events
 	publisher, err := kafka.NewPublisher(kafka.Config{
 		Brokers:     cfg.Kafka.Brokers,
 		Topic:       cfg.Kafka.Topic,
@@ -88,6 +82,24 @@ func run(ctx context.Context, cfg config, logger *slog.Logger) error {
 		Publisher:       publisher,
 	})
 
+	// Start sending events and events cleanup
+	ctx, stopWorker := context.WithCancel(ctx)
+	var wg sync.WaitGroup
+	wg.Go(func() { worker.Run(ctx) })
+	wg.Go(func() { worker.RunCleanup(ctx) })
+	defer wg.Wait()
+	defer stopWorker()
+
+	// Set up the server
+	publicKey, err := os.ReadFile(cfg.JWT.PublicKeyFile)
+	if err != nil {
+		return fmt.Errorf("read the public key: %w", err)
+	}
+	verifier, err := auth.NewVerifier(publicKey, cfg.JWT.Issuer, cfg.JWT.Audience)
+	if err != nil {
+		return err
+	}
+
 	server := httpapi.NewServer(httpapi.Config{
 		Addr:         cfg.HTTP.Addr,
 		ReadTimeout:  cfg.HTTP.ReadTimeout,
@@ -99,15 +111,6 @@ func run(ctx context.Context, cfg config, logger *slog.Logger) error {
 	})
 
 	logger.Info("companies service starting", "addr", server.Addr)
-
-	// Start the worker. When run returns, stop it and wait for it, before the
-	// connections above are closed.
-	ctx, stopWorker := context.WithCancel(ctx)
-	var wg sync.WaitGroup
-	wg.Go(func() { worker.Run(ctx) })
-	wg.Go(func() { worker.RunCleanup(ctx) })
-	defer wg.Wait()
-	defer stopWorker()
 
 	// Start the server
 	serveErr := make(chan error, 1)
