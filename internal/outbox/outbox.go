@@ -43,14 +43,13 @@ const cleanupInterval = time.Hour
 
 // Config holds what the worker needs.
 type Config struct {
-	PollInterval    time.Duration
-	BatchSize       int
-	WaitMax         time.Duration
-	KeepSentFor     time.Duration
-	ShutdownTimeout time.Duration
-	Logger          *slog.Logger
-	Store           Store
-	Publisher       Publisher
+	PollInterval time.Duration
+	BatchSize    int
+	WaitMax      time.Duration
+	KeepSentFor  time.Duration
+	Logger       *slog.Logger
+	Store        Store
+	Publisher    Publisher
 }
 
 // Worker sends the saved events in the background.
@@ -62,13 +61,17 @@ func NewWorker(cfg Config) *Worker {
 	return &Worker{cfg: cfg}
 }
 
-// Run sends events until ctx is cancelled. It then finishes the current batch.
+// Run sends events until ctx is cancelled. It then finishes the current event.
+// The rest stay in the outbox until the app starts again.
 func (w *Worker) Run(ctx context.Context) {
 	wait := w.cfg.PollInterval
 	for ctx.Err() == nil {
-		sent, err := w.sendBatch(context.Background())
+		sent, err := w.sendBatch(ctx)
 
 		if err != nil {
+			if sent > 0 {
+				wait = w.cfg.PollInterval // sending worked for a while, so start over
+			}
 			wait = min(wait*2, w.cfg.WaitMax)
 			w.cfg.Logger.Error("sending events failed", "error", err, "retry_in", wait.String())
 		} else {
@@ -110,31 +113,38 @@ func (w *Worker) deleteOldEvents(ctx context.Context) {
 }
 
 // sendBatch sends the oldest events one at a time and stops at the first
-// failure, so the events of a company never arrive in the wrong order. It
-// returns how many were sent.
+// failure, so the events of a company never arrive in the wrong order. It also
+// stops when ctx is cancelled, which is not a failure. It returns how many were
+// sent and marked as sent.
 func (w *Worker) sendBatch(ctx context.Context) (int, error) {
-
-	sendCtx, cancel := context.WithTimeout(ctx, w.cfg.ShutdownTimeout)
-	defer cancel()
+	// Stopping the app must not interrupt an event halfway, or the saving of
+	// what was sent. Every send and query has its own time limit.
+	workCtx := context.WithoutCancel(ctx)
 
 	var sent []int64
 	var sendErr error
-	err := w.cfg.Store.InOutboxTx(ctx, func(tx Tx) error {
-		locked, err := tx.LockOutbox(ctx)
+	err := w.cfg.Store.InOutboxTx(workCtx, func(tx Tx) error {
+		locked, err := tx.LockOutbox(workCtx)
 		if err != nil || !locked {
 			return err
 		}
-		messages, err := tx.UnsentMessages(ctx, w.cfg.BatchSize)
+		messages, err := tx.UnsentMessages(workCtx, w.cfg.BatchSize)
 		if err != nil {
 			return err
 		}
 		for _, m := range messages {
-			if sendErr = w.cfg.Publisher.Publish(sendCtx, m); sendErr != nil {
+			if ctx.Err() != nil {
+				break
+			}
+			if sendErr = w.cfg.Publisher.Publish(workCtx, m); sendErr != nil {
 				break
 			}
 			sent = append(sent, m.ID)
 		}
-		return tx.MarkSent(ctx, sent)
+		return tx.MarkSent(workCtx, sent)
 	})
-	return len(sent), errors.Join(sendErr, err)
+	if err != nil {
+		return 0, errors.Join(sendErr, err)
+	}
+	return len(sent), sendErr
 }

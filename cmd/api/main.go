@@ -72,14 +72,13 @@ func run(ctx context.Context, cfg config, logger *slog.Logger) error {
 	defer publisher.Close()
 
 	worker := outbox.NewWorker(outbox.Config{
-		PollInterval:    cfg.Outbox.PollInterval,
-		BatchSize:       cfg.Outbox.BatchSize,
-		WaitMax:         cfg.Outbox.WaitMax,
-		KeepSentFor:     cfg.Outbox.KeepSentFor,
-		ShutdownTimeout: cfg.HTTP.ShutdownTimeout,
-		Logger:          logger,
-		Store:           db,
-		Publisher:       publisher,
+		PollInterval: cfg.Outbox.PollInterval,
+		BatchSize:    cfg.Outbox.BatchSize,
+		WaitMax:      cfg.Outbox.WaitMax,
+		KeepSentFor:  cfg.Outbox.KeepSentFor,
+		Logger:       logger,
+		Store:        db,
+		Publisher:    publisher,
 	})
 
 	// Start sending events and events cleanup

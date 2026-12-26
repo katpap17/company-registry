@@ -15,6 +15,7 @@ type fakeStore struct {
 	unsent      []Message
 	beforeBatch func() error
 	otherWorker bool        // another worker has the lock
+	markErr     error       // returned by MarkSent
 	cleanups    []time.Time // the time given to each DeleteSent
 }
 
@@ -34,8 +35,8 @@ func (s *fakeStore) UnsentMessages(_ context.Context, limit int) ([]Message, err
 }
 
 func (s *fakeStore) MarkSent(ctx context.Context, ids []int64) error {
-	if ctx.Err() != nil {
-		return ctx.Err()
+	if err := errors.Join(ctx.Err(), s.markErr); err != nil {
+		return err
 	}
 	s.unsent = slices.DeleteFunc(s.unsent, func(m Message) bool { return slices.Contains(ids, m.ID) })
 	return nil
@@ -60,14 +61,13 @@ func newMessages(count int) []Message {
 
 func newTestWorker(store Store, publish fakePublisher) *Worker {
 	return NewWorker(Config{
-		PollInterval:    3 * time.Second,
-		BatchSize:       10,
-		WaitMax:         10 * time.Second,
-		KeepSentFor:     24 * time.Hour,
-		ShutdownTimeout: 15 * time.Second,
-		Logger:          slog.New(slog.DiscardHandler),
-		Store:           store,
-		Publisher:       publish,
+		PollInterval: 3 * time.Second,
+		BatchSize:    10,
+		WaitMax:      10 * time.Second,
+		KeepSentFor:  24 * time.Hour,
+		Logger:       slog.New(slog.DiscardHandler),
+		Store:        store,
+		Publisher:    publish,
 	})
 }
 
@@ -142,41 +142,72 @@ func TestRunWaitsBetweenBatches(t *testing.T) {
 	})
 }
 
-func TestRunFinishesTheBatchWhenStopped(t *testing.T) {
-	tests := []struct {
-		name       string
-		events     int
-		wantTime   time.Duration
-		wantUnsent int
-	}{
-		{"short batch finishes", 2, 8 * time.Second, 0},
-		{"long batch is cut off", 10, 15 * time.Second, 7},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			synctest.Test(t, func(t *testing.T) {
-				ctx, cancel := context.WithCancel(t.Context())
-				start := time.Now()
-				store := &fakeStore{unsent: newMessages(tt.events)}
-				newTestWorker(store, func(sendCtx context.Context, _ Message) error {
-					cancel() // the app stops while the first event is being sent
-					select {
-					case <-time.After(4 * time.Second):
-						return nil
-					case <-sendCtx.Done():
-						return sendCtx.Err()
-					}
-				}).Run(ctx)
+func TestRunRetriesSoonerAfterSendingSomeEvents(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		failed := errors.New("Kafka is down")
+		var tries []time.Time // of event 2
+		store := &fakeStore{unsent: newMessages(3)}
+		newTestWorker(store, func(_ context.Context, m Message) error {
+			switch m.ID {
+			case 2:
+				tries = append(tries, time.Now())
+				if len(tries) <= 2 {
+					return failed
+				}
+			case 3:
+				tries = append(tries, time.Now())
+				if len(tries) == 5 {
+					cancel()
+				}
+				return failed
+			}
+			return nil
+		}).Run(ctx)
 
-				if got := time.Since(start); got != tt.wantTime {
-					t.Errorf("stopped after %v, want %v", got, tt.wantTime)
-				}
-				if len(store.unsent) != tt.wantUnsent {
-					t.Errorf("%d events are unsent, want %d", len(store.unsent), tt.wantUnsent)
-				}
-			})
-		})
+		// The third try sends event 2 and then fails on event 3 at once. The
+		// wait after it would be 10 seconds if it did not start over.
+		want := []time.Duration{6 * time.Second, 10 * time.Second, 0, 6 * time.Second}
+		for i, wantWait := range want {
+			if got := tries[i+1].Sub(tries[i]); got != wantWait {
+				t.Errorf("wait after try %d = %v, want %v", i, got, wantWait)
+			}
+		}
+	})
+}
+
+func TestSendBatchCountsOnlyEventsMarkedAsSent(t *testing.T) {
+	failed := errors.New("the database is down")
+	store := &fakeStore{unsent: newMessages(2), markErr: failed}
+	worker := newTestWorker(store, func(context.Context, Message) error { return nil })
+	if sent, err := worker.sendBatch(t.Context()); sent != 0 || !errors.Is(err, failed) {
+		t.Errorf("sent %d events with error %v, want 0 and %v", sent, err, failed)
 	}
+}
+
+func TestRunFinishesOnlyTheCurrentEventWhenStopped(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		start := time.Now()
+		store := &fakeStore{unsent: newMessages(3)}
+		newTestWorker(store, func(sendCtx context.Context, _ Message) error {
+			cancel() // the app stops while the first event is being sent
+			select {
+			case <-time.After(4 * time.Second):
+				return nil
+			case <-sendCtx.Done():
+				return sendCtx.Err()
+			}
+		}).Run(ctx)
+
+		if got := time.Since(start); got != 4*time.Second {
+			t.Errorf("stopped after %v, want 4s", got)
+		}
+		if len(store.unsent) != 2 || store.unsent[0].ID != 2 {
+			t.Errorf("unsent events = %+v, want 2 and 3", store.unsent)
+		}
+	})
 }
 
 func TestRunCleanupDeletesOldEventsEveryHour(t *testing.T) {
